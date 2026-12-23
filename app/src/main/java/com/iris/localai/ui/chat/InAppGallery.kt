@@ -97,7 +97,7 @@ internal object InAppPhotos {
         var s = 1
         while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxSide) s *= 2
         val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
-        val deg = when (androidx.exifinterface.media.ExifInterface(f.path).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+        val deg = when (android.media.ExifInterface(f.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
             6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
         }
         if (deg == 0f) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(deg) }, true)
