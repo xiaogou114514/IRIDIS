@@ -22,7 +22,7 @@ IRIDIS recognizes this directory as one GGUF model and copies the complete tree.
 
 ## Build the native runtime on Windows
 
-The Hexagon SDK is required. Set `HEXAGON_SDK_ROOT` to the SDK directory containing `build/cmake/hexagon_fun.cmake`. The script fetches the pinned MobiInfer commit, builds its ARM64 Android runtime with shared llama/ggml core libraries disabled, and stages the required shared runtime libraries and v79 DSP skel into `prebuilt-mobiinfer`.
+The Hexagon SDK is required. Set `HEXAGON_SDK_ROOT` to the SDK directory containing `build/cmake/hexagon_fun.cmake`. The script fetches the pinned MobiInfer commit, builds its ARM64 Android runtime with MobiInfer's upstream shared-library layout, and stages the complete set of required runtime libraries and v79 DSP skel into `prebuilt-mobiinfer`.
 
 From the IRIDIS repository root, run:
 
