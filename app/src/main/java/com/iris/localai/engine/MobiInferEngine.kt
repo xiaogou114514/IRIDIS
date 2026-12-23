@@ -64,11 +64,14 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         visionProjectorLoaded = false
         val projector = config.mmprojPath?.let(::File)
         if (projector != null && projector.isFile) {
-            runtime.loadVisionProjector(projector).getOrElse {
+            runtime.loadVisionProjector(projector).onSuccess {
+                visionProjectorLoaded = true
+            }.onFailure {
                 Log.w(TAG, "Optional Qwen4 mmproj not loaded: ${it.message}")
             }
-            // The current bridge does not yet pass IRIDIS image payloads into MobiInfer.
-            // Do not advertise vision until that message path is implemented.
+        }
+        runtime.prepareRuntime().getOrElse {
+            throw EngineException("Qwen4 NPU 运行时准备失败：${it.message}", it)
         }
         loaded = true
         activeContext = contextLength
@@ -97,7 +100,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         val turns = history.filter { it.role != PromptMessage.SYSTEM }
         val current = turns.lastOrNull { it.role == PromptMessage.USER }
             ?: throw EngineException("对话中没有用户消息")
-        val prior = turns.dropLastWhile { it !== current }
+        val prior = turns.takeWhile { it !== current }
             .filter { it.role == PromptMessage.USER || it.role == PromptMessage.ASSISTANT }
         val roles = prior.map { it.role }.toTypedArray()
         val texts = prior.map { it.content }.toTypedArray()
