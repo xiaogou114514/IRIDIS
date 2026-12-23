@@ -63,11 +63,24 @@ jobs:
       - name: Fetch pinned IRIDIS dependencies
         run: sh scripts/fetch-deps.sh
 
-      - name: Build IRIDIS Lite Release with MobiInfer runtime
+      - name: Build installable IRIDIS Lite Debug APK with MobiInfer runtime
         run: |
           ./gradlew --no-daemon --stacktrace \
-            :app:assembleLiteRelease \
+            :app:assembleLiteDebug \
             -Piris.mobiInferNative=prebuilt-mobiinfer
+
+      - name: Verify packaged ARM64 MobiInfer libraries
+        run: |
+          APK="$(find app/build/outputs/apk/lite/debug -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          test -n "$APK" && test -s "$APK"
+          for lib in prebuilt-mobiinfer/arm64-v8a/*.so; do
+            name="${lib##*/}"
+            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$name" || {
+              echo "APK is missing $name" >&2
+              exit 1
+            }
+          done
+          echo "Verified all $(find prebuilt-mobiinfer/arm64-v8a -maxdepth 1 -name '*.so' | wc -l) MobiInfer libraries in $APK"
 
       - name: Upload MobiInfer native runtime
         uses: actions/upload-artifact@v4
@@ -83,6 +96,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: iridis-mobiinfer-qwen4-lite-release
-          path: app/build/outputs/apk/lite/release/*.apk
+          path: app/build/outputs/apk/lite/debug/*.apk
           if-no-files-found: error
           retention-days: 14
