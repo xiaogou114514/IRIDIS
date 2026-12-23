@@ -14,6 +14,7 @@ import com.iris.localai.data.ModelFormat
 import com.iris.localai.data.RecommendedCatalog
 import com.iris.localai.engine.Backend
 import com.iris.localai.engine.EngineFactory
+import com.iris.localai.engine.MobiInferEngine
 import com.iris.localai.engine.GgufQuant
 import com.iris.localai.engine.LiteRtMtp
 import com.iris.localai.engine.MtpTag
@@ -386,6 +387,7 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         val repo = item.repoId ?: return null
         val k = item.kind
         if (k is RecommendedCatalog.Kind.Gguf) return list.firstOrNull { it.fileName == ModelFiles.sanitizeFileName(k.localFile) }
+        if (k is RecommendedCatalog.Kind.Bundle) return list.firstOrNull(MobiInferEngine::matches)
         // a named file (the Dimensity NPU build) is installed only when that very file is on disk.
         if (k is RecommendedCatalog.Kind.Hub && k.file != null) return list.firstOrNull { it.fileName == ModelFiles.sanitizeFileName(k.file) }
         return list.firstOrNull { RecommendedCatalog.matchesLocal(repo, it.fileName) }
@@ -395,6 +397,13 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         when (val k = item.kind) {
             // 3.3.4：只有走 MnnHub 的 Hub / GGUF 卡才记录认领者，生图/语音/翻译不改它。
             is RecommendedCatalog.Kind.Hub -> { RecommendedCatalog.lastStarted = item.id; downloadMnn(k.repoId, k.file) }
+            is RecommendedCatalog.Kind.Bundle -> {
+                RecommendedCatalog.lastStarted = item.id
+                c.mnnHub.startBundle(c.scope, k.repoId, k.manifestFile, c.settings.current.downloadSource) { m ->
+                    recordDownload(k.repoId)
+                    if (c.engine.state.value !is EngineState.Ready) c.engine.load(m)
+                }
+            }
             is RecommendedCatalog.Kind.Gguf -> {
                 RecommendedCatalog.lastStarted = item.id // 3.3.4：同上，GGUF 卡认领 MnnHub 下载状态。
                 val hit = GgufSearch.RepoHit(k.repoId, GgufSearch.Site.HF, license = item.licence)
