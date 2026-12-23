@@ -68,6 +68,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
 
         visionProjectorLoaded = false
         val projector = config.mmprojPath?.let(::File)
+            ?: File(modelFile.parentFile, "mmproj-Qwen4-35B-A3B-Q8_0-pad4320.gguf").takeIf { it.isFile }
         if (projector != null && projector.isFile) {
             runtime.loadVisionProjector(projector).onSuccess {
                 visionProjectorLoaded = true
@@ -87,7 +88,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
             contextLength = contextLength,
             trainContextLength = contextLength,
             supportsThinking = true,
-            supportsVision = false,
+            supportsVision = visionProjectorLoaded,
             supportsAudio = false,
             hasChatTemplate = true,
             backend = backendDescription,
@@ -127,6 +128,13 @@ class MobiInferEngine(context: Context) : InferenceEngine {
             emit(GenEvent.Done(StopReason.ERROR, null, t.message ?: t.javaClass.simpleName))
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun readImage(path: String): ByteArray {
+        val file = File(path)
+        require(file.isFile && file.canRead()) { "图片文件无法读取：$path" }
+        require(file.length() in 1..MAX_IMAGE_BYTES.toLong()) { "图片文件过大或为空：${file.name}" }
+        return file.readBytes()
+    }
 
     private fun verifyExpertsManifest(experts: File) {
         val manifest = File(experts, "manifest.json")
@@ -179,6 +187,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
     companion object {
         const val ENGINE_ID = "mobiinfer-qwen4-htp"
         private const val EXPERT_MANIFEST_SHA256 = "87f21ea81a30d8ddf9c0798882c480d25fcb5c6b9a85956e83ffb9faa2731be7"
+        private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
         private const val TAG = "IrisMobiInfer"
 
         fun matches(model: LocalModel): Boolean {
