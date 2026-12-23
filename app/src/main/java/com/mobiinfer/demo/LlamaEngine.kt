@@ -67,6 +67,7 @@ class LlamaEngine(context: Context) {
     fun initialize(allowHtp: Boolean = true): Result<Unit> = runCatching {
         check(!closed.get()) { "MobiInfer bridge is closed" }
         loadNativeLibraries()?.let { error(it) }
+        nativeSetCacheDir(appContext.cacheDir.absolutePath)
         if (initialized) return@runCatching
         val nativeDir = appContext.applicationInfo.nativeLibraryDir
         val probe = File(appContext.noBackupFilesDir, "mobiinfer/htp-probe").apply {
