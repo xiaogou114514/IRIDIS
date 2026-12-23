@@ -1,0 +1,142 @@
+package com.iris.localai.engine
+
+import android.content.Context
+import android.util.Log
+import com.iris.localai.data.GenerationStats
+import com.iris.localai.data.LocalModel
+import com.iris.localai.engine.load.Backend
+import com.mobiinfer.demo.LlamaEngine as MobiInferRuntime
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+
+/**
+ * IRIDIS adapter for MobiInfer's Qwen4 GSQ-RCO tiled-expert runtime.
+ *
+ * This is intentionally selected only for the official Qwen4 Hexagon package layout.
+ * It never falls back to IRIDIS' unrelated llama.cpp HTP implementation.
+ */
+class MobiInferEngine(context: Context) : InferenceEngine {
+    private val runtime = MobiInferRuntime(context.applicationContext)
+    @Volatile private var loaded = false
+    @Volatile private var visionProjectorLoaded = false
+    private var activeContext = 0
+
+    override suspend fun load(
+        model: LocalModel,
+        config: LoadConfig,
+        onProgress: (Float) -> Unit,
+    ): ModelDetails {
+        val modelFile = File(model.path)
+        require(modelFile.isFile) { "Qwen4 模型文件不存在：${modelFile.name}" }
+        val packageRoot = modelFile.parentFile?.let { parent ->
+            if (parent.name.equals("models", ignoreCase = true)) parent.parentFile ?: parent else parent
+        } ?: error("无法定位 MobiInfer 模型包目录")
+        val experts = File(packageRoot, "experts-htp-tiled")
+        require(experts.isDirectory) {
+            "缺少 experts-htp-tiled 专家权重目录。该 Qwen4 NPU 包不能作为普通 GGUF 加载。"
+        }
+
+        onProgress(0.03f)
+        runtime.initialize(allowHtp = true).getOrElse {
+            throw EngineException("MobiInfer 原生运行时初始化失败：${it.message}", it)
+        }
+        val (backendCode, backendDescription) = runtime.backend()
+        if (!backendCode.contains("hexagon", ignoreCase = true) &&
+            !backendCode.contains("htp", ignoreCase = true) &&
+            !backendDescription.contains("hexagon", ignoreCase = true) &&
+            !backendDescription.contains("htp", ignoreCase = true)
+        ) {
+            throw EngineException("此模型包要求 Qualcomm Hexagon HTP；当前运行时为 $backendDescription")
+        }
+
+        onProgress(0.08f)
+        // 8 GiB is a conservative initial expert-residency budget for a 16 GiB handset.
+        // The native runtime still performs its own physical-memory and HTP-VMEM planning.
+        val contextLength = config.contextLength.coerceIn(512, 32768)
+        runtime.loadModel(modelFile, experts, memoryBudgetMb = 8192, contextSize = contextLength)
+            .getOrElse { throw EngineException("Qwen4 NPU 模型加载失败：${it.message}", it) }
+        onProgress(0.88f)
+
+        visionProjectorLoaded = false
+        val projector = config.mmprojPath?.let(::File)
+        if (projector != null && projector.isFile) {
+            runtime.loadVisionProjector(projector).getOrElse {
+                Log.w(TAG, "Optional Qwen4 mmproj not loaded: ${it.message}")
+            }
+            // The current bridge does not yet pass IRIDIS image payloads into MobiInfer.
+            // Do not advertise vision until that message path is implemented.
+        }
+        loaded = true
+        activeContext = contextLength
+        onProgress(1f)
+        return ModelDetails(
+            description = "Qwen4-35B-A3B · GSQ-RCO Q3_K · MobiInfer",
+            parameterCount = 35_000_000_000L,
+            contextLength = contextLength,
+            trainContextLength = contextLength,
+            supportsThinking = true,
+            supportsVision = false,
+            supportsAudio = false,
+            hasChatTemplate = true,
+            backend = backendDescription,
+            activeBackend = Backend.NPU,
+        )
+    }
+
+    override fun generate(history: List<PromptMessage>, params: SamplingConfig): Flow<GenEvent> = flow {
+        check(loaded) { "Qwen4 NPU 模型尚未加载" }
+        if (history.any { it.images.isNotEmpty() }) {
+            emit(GenEvent.Done(StopReason.ERROR, null, "当前移植版本尚未接通图片数据传入；请先使用纯文本消息。"))
+            return@flow
+        }
+        val system = history.lastOrNull { it.role == PromptMessage.SYSTEM }?.content.orEmpty()
+        val turns = history.filter { it.role != PromptMessage.SYSTEM }
+        val current = turns.lastOrNull { it.role == PromptMessage.USER }
+            ?: throw EngineException("对话中没有用户消息")
+        val prior = turns.dropLastWhile { it !== current }
+            .filter { it.role == PromptMessage.USER || it.role == PromptMessage.ASSISTANT }
+        val roles = prior.map { it.role }.toTypedArray()
+        val texts = prior.map { it.content }.toTypedArray()
+        try {
+            val stream = runtime.generateConversation(
+                systemPrompt = system,
+                roles = roles,
+                texts = texts,
+                userPrompt = current.content,
+                maxTokens = params.maxNewTokens.coerceAtLeast(1),
+                temperature = params.temperature,
+            )
+            for (piece in stream) if (piece.isNotEmpty()) emit(GenEvent.Piece(piece))
+            emit(GenEvent.Done(StopReason.END, null))
+        } catch (cancelled: CancellationException) {
+            runtime.cancel()
+            throw cancelled
+        } catch (t: Throwable) {
+            emit(GenEvent.Done(StopReason.ERROR, null, t.message ?: t.javaClass.simpleName))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    override fun cancel() {
+        runtime.cancel()
+    }
+
+    override suspend fun resetContext() {
+        if (loaded) runtime.resetContext()
+    }
+
+    override suspend fun unload() {
+        if (loaded) runtime.unloadModel()
+        runtime.close()
+        loaded = false
+        visionProjectorLoaded = false
+        activeContext = 0
+    }
+
+    private companion object {
+        const val TAG = "IrisMobiInfer"
+    }
+}
