@@ -51,6 +51,7 @@ class LlamaEngine(context: Context) {
     private external fun systemInfo(): String
     private external fun processSystemPrompt(systemPrompt: String): Int
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
+    private external fun restoreHistory(roles: Array<String>, texts: Array<String>, imageCounts: IntArray, images: Array<ByteArray>): Int
     private external fun generateNextToken(): String?
     private external fun nativeCancelGeneration()
     private external fun fullReset()
@@ -108,6 +109,35 @@ class LlamaEngine(context: Context) {
     }
 
     fun deviceInfo(): String = if (initialized) systemInfo() else "MobiInfer runtime not initialized"
+
+    /** Restore the caller's prior turns and stream one new user turn. Worker-thread only. */
+    fun generateConversation(
+        systemPrompt: String,
+        roles: Array<String>,
+        texts: Array<String>,
+        userPrompt: String,
+        maxTokens: Int,
+        temperature: Float,
+    ): Sequence<String> {
+        check(loaded) { "No MobiInfer model is loaded" }
+        require(roles.size == texts.size) { "History roles/texts length mismatch" }
+        require(maxTokens > 0)
+        fullReset()
+        check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
+        if (roles.isNotEmpty()) {
+            check(restoreHistory(roles, texts, IntArray(roles.size), emptyArray()) == 0) {
+                nativeError("Conversation history restore failed")
+            }
+        }
+        setSamplingTemperatureNative(temperature.coerceIn(0f, 2f))
+        check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
+        return sequence {
+            repeat(maxTokens) {
+                val piece = generateNextToken() ?: return@sequence
+                if (piece.isNotEmpty()) yield(piece)
+            }
+        }
+    }
 
     /** Synchronous native token stream. Call from a worker dispatcher, never the main thread. */
     fun generate(systemPrompt: String, userPrompt: String, maxTokens: Int): Sequence<String> {
