@@ -3,7 +3,6 @@ package com.iris.localai.engine
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
-import com.iris.localai.data.GenerationStats
 import com.iris.localai.data.LocalModel
 import com.iris.localai.engine.load.Backend
 import com.mobiinfer.demo.LlamaEngine as MobiInferRuntime
@@ -27,7 +26,6 @@ class MobiInferEngine(context: Context) : InferenceEngine {
     private val runtime = MobiInferRuntime(appContext)
     @Volatile private var loaded = false
     @Volatile private var visionProjectorLoaded = false
-    private var activeContext = 0
 
     override suspend fun load(
         model: LocalModel,
@@ -61,7 +59,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         onProgress(0.08f)
         // 8 GiB is a conservative initial expert-residency budget for a 16 GiB handset.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
-        val contextLength = config.contextLength.coerceIn(512, 32768)
+        val contextLength = config.contextLength.coerceIn(1024, 32768)
         runtime.loadModel(modelFile, experts, memoryBudgetMb = effectiveMemoryBudgetMb(), contextSize = contextLength)
             .getOrElse { throw EngineException("Qwen4 NPU 模型加载失败：${it.message}", it) }
         onProgress(0.88f)
@@ -80,7 +78,6 @@ class MobiInferEngine(context: Context) : InferenceEngine {
             throw EngineException("Qwen4 NPU 运行时准备失败：${it.message}", it)
         }
         loaded = true
-        activeContext = contextLength
         onProgress(1f)
         return ModelDetails(
             description = "Qwen4-35B-A3B · GSQ-RCO Q3_K · MobiInfer",
@@ -181,7 +178,6 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         runtime.close()
         loaded = false
         visionProjectorLoaded = false
-        activeContext = 0
     }
 
     companion object {
