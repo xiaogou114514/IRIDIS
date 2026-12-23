@@ -53,6 +53,7 @@ class LlamaEngine(context: Context) {
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
     private external fun generateNextToken(): String?
     private external fun nativeCancelGeneration()
+    private external fun fullReset()
     private external fun unload()
     private external fun shutdown()
 
@@ -120,6 +121,11 @@ class LlamaEngine(context: Context) {
                 if (piece.isNotEmpty()) yield(piece)
             }
         }
+    }
+
+    fun resetContext() {
+        check(loaded) { "No MobiInfer model is loaded" }
+        fullReset()
     }
 
     fun cancel() {
