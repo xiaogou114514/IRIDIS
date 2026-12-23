@@ -1,0 +1,85 @@
+name: mobiInfer-qwen4-npu
+
+on:
+  push:
+    branches:
+      - feature/mobiinfer-qwen4-npu-port
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: ghcr.io/snapdragon-toolchain/arm64-android:v0.3
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOBI_NO_CCACHE: "1"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+      NATIVE_BUILD_JOBS: "2"
+    steps:
+      - name: Install build utilities
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            openjdk-17-jdk git curl unzip zip python3 ninja-build cmake build-essential patchelf
+          git config --global --add safe.directory '*'
+
+      - uses: actions/checkout@v4
+
+      - name: Verify Qualcomm toolchain
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-}"
+          echo "HEXAGON_SDK_ROOT=${HEXAGON_SDK_ROOT:-}"
+          test -n "${ANDROID_HOME:-}"
+          test -n "${ANDROID_NDK_ROOT:-}"
+          test -f "$HEXAGON_SDK_ROOT/build/cmake/hexagon_fun.cmake"
+          test -d "$HEXAGON_SDK_ROOT/tools/HEXAGON_Tools/19.0.07"
+          java -version
+          cmake --version
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;35.0.0" \
+            "ndk;27.0.12077973" "ndk;27.2.12479018"
+          echo "ndk.path=$ANDROID_HOME/ndk/27.2.12479018" >> local.properties
+          echo "sdk.dir=$ANDROID_HOME" >> local.properties
+
+      - name: Build pinned MobiInfer Qualcomm Hexagon runtime
+        run: bash scripts/build-mobiinfer-runtime.sh
+
+      - name: Fetch pinned IRIDIS dependencies
+        run: sh scripts/fetch-deps.sh
+
+      - name: Build IRIDIS Lite Release with MobiInfer runtime
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            :app:assembleLiteRelease \
+            -Piris.mobiInferNative=prebuilt-mobiinfer
+
+      - name: Upload MobiInfer native runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobiinfer-qwen4-hexagon-arm64-runtime
+          path: |
+            prebuilt-mobiinfer/arm64-v8a/*.so
+            prebuilt-mobiinfer/VERSION
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload IRIDIS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iridis-mobiinfer-qwen4-lite-release
+          path: app/build/outputs/apk/lite/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
