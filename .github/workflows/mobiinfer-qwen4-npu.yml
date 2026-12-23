@@ -22,6 +22,8 @@ jobs:
       MOBI_NO_CCACHE: "1"
       CMAKE_BUILD_PARALLEL_LEVEL: "2"
       NATIVE_BUILD_JOBS: "2"
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
     steps:
       - name: Install build utilities
         run: |
@@ -43,19 +45,33 @@ jobs:
           test -n "${ANDROID_HOME:-}"
           test -n "${ANDROID_NDK_ROOT:-}"
           test -f "$HEXAGON_SDK_ROOT/build/cmake/hexagon_fun.cmake"
-          test -d "$HEXAGON_SDK_ROOT/tools/HEXAGON_Tools/19.0.07"
+          # v0.3 of the Snapdragon image ships Hexagon Tools 19.0.04.
+          test -d "$HEXAGON_SDK_ROOT/tools/HEXAGON_Tools/19.0.04"
           java -version
           cmake --version
 
       - name: Install Android SDK packages
         run: |
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          # v0.3 ships the NDK and Hexagon SDK, but not the Android SDK command-line
+          # tools/platforms/build-tools. Install the official command-line tools here.
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fL --retry 3 --retry-delay 5 \
+            -o /tmp/android-commandline-tools.zip \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          mkdir -p "$ANDROID_HOME/cmdline-tools/latest"
+          unzip -q /tmp/android-commandline-tools.zip -d /tmp/android-commandline-tools
+          cp -a /tmp/android-commandline-tools/cmdline-tools/. "$ANDROID_HOME/cmdline-tools/latest/"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;35.0.0" \
-            "ndk;27.0.12077973" "ndk;27.2.12479018"
-          echo "ndk.path=$ANDROID_HOME/ndk/27.2.12479018" >> local.properties
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+          NDKV=$("$SDKMANAGER" --sdk_root="$ANDROID_HOME" --list 2>/dev/null | grep -o 'ndk;30\\.[0-9.]*' | sort -V | tail -1)
+          test -n "$NDKV"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" "platforms;android-36" "build-tools;35.0.0" \
+            "ndk;27.2.12479018" "$NDKV"
           echo "sdk.dir=$ANDROID_HOME" >> local.properties
+          echo "ndk.path=$ANDROID_HOME/ndk/${NDKV#ndk;}" >> local.properties
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
       - name: Build pinned MobiInfer Qualcomm Hexagon runtime
         run: bash scripts/build-mobiinfer-runtime.sh
