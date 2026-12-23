@@ -58,7 +58,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         }
 
         onProgress(0.08f)
-        // 8 GiB is a conservative initial expert-residency budget for a 16 GiB handset.
+        // Match MobiInfer's default 10.2 GiB budget while reserving OS headroom from total RAM.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
         val contextLength = config.contextLength.coerceIn(1024, 32768)
         runtime.loadModel(modelFile, experts, memoryBudgetMb = effectiveMemoryBudgetMb(), contextSize = contextLength)
@@ -97,24 +97,32 @@ class MobiInferEngine(context: Context) : InferenceEngine {
 
     override fun generate(history: List<PromptMessage>, params: SamplingConfig): Flow<GenEvent> = flow {
         check(loaded) { "Qwen4 NPU 模型尚未加载" }
-        if (history.any { it.images.isNotEmpty() }) {
-            emit(GenEvent.Done(StopReason.ERROR, null, "当前移植版本尚未接通图片数据传入；请先使用纯文本消息。"))
-            return@flow
-        }
         val system = history.lastOrNull { it.role == PromptMessage.SYSTEM }?.content.orEmpty()
         val turns = history.filter { it.role != PromptMessage.SYSTEM }
         val current = turns.lastOrNull { it.role == PromptMessage.USER }
             ?: throw EngineException("对话中没有用户消息")
         val prior = turns.takeWhile { it !== current }
             .filter { it.role == PromptMessage.USER || it.role == PromptMessage.ASSISTANT }
-        val roles = prior.map { it.role }.toTypedArray()
-        val texts = prior.map { it.content }.toTypedArray()
+        if ((prior.any { it.images.isNotEmpty() } || current.images.isNotEmpty()) && !visionProjectorLoaded) {
+            emit(GenEvent.Done(StopReason.ERROR, null, "此 Qwen4 模型包没有可用的 mmproj 视觉权重。"))
+            return@flow
+        }
         try {
+            val historyImages = ArrayList<ByteArray>()
+            val imageCounts = IntArray(prior.size)
+            prior.forEachIndexed { index, message ->
+                imageCounts[index] = message.images.size
+                message.images.forEach { historyImages += readImage(it) }
+            }
+            val currentImages = current.images.map(::readImage).toTypedArray()
             val stream = runtime.generateConversation(
                 systemPrompt = system,
-                roles = roles,
-                texts = texts,
+                roles = prior.map { it.role }.toTypedArray(),
+                texts = prior.map { it.content }.toTypedArray(),
+                historyImageCounts = imageCounts,
+                historyImages = historyImages.toTypedArray(),
                 userPrompt = current.content,
+                currentImages = currentImages,
                 maxTokens = params.maxNewTokens.coerceAtLeast(1),
                 temperature = params.temperature,
             )
