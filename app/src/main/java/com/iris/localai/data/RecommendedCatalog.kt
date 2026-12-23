@@ -200,7 +200,7 @@ object RecommendedCatalog {
         // Qualcomm Hexagon HTP bundle: dense GGUF + 40 tiled expert layers + checksum manifest.
         Item(
             "qwen4-35b-a3b-q3k-compact-npu", Section.CHAT, "Qwen4-35B-A3B",
-            "Q3_K Compact · Snapdragon Hexagon NPU · 完整专家权重包",
+            "Q3_K Compact · Snapdragon NPU · 完整专家包",
             QWEN4_Q3K_COMPACT_BYTES, Engine.NPU,
             Kind.Bundle(QWEN4_Q3K_COMPACT_REPO), top = true,
             quant = "Q3_K Compact", licence = APACHE, variant = "Q3_K Compact",
