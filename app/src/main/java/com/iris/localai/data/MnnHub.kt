@@ -23,6 +23,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -73,7 +74,7 @@ class MnnHub(private val repo: ModelRepository) {
         lastTick = now; return true
     }
 
-    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null): LocalModel = withContext(Dispatchers.IO) {
         val repoId = MnnModels.parseRepoId(input) ?: throw IOException(I18n.s(R.string.data_81c8d3))
         val name = ModelFiles.sanitizeFileName(repoId.substringAfter('/'))
         val modelsDir = repo.modelsDir // resolved once: shared Download/IRIDIS/models when available
@@ -88,6 +89,12 @@ class MnnHub(private val repo: ModelRepository) {
             // speed probe); files then come from the ranked sources, each falling through to the next.
             val (order, all) = listAll(repoId, source, demote)
             sources = order
+            if (bundleManifest != null) {
+                val result = downloadChecksumBundle(repoId, bundleManifest, order, all, target, partName)
+                lastDone = repoId
+                _state.value = State()
+                return@withContext result
+            }
             // one named file (a chip-specific NPU build) instead of the repo's generic one.
             if (file != null) {
                 val hit = all.firstOrNull { it.type == "file" && it.path == file } ?: throw IOException(I18n.s(R.string.mtk244_file_missing, file, repoId))
@@ -142,6 +149,125 @@ class MnnHub(private val repo: ModelRepository) {
         repo.refresh()
         LocalModel(target.name, target.absolutePath, MnnModels.folderSize(target),
             if (Edge0Assets.isAssetDir(target)) ModelFormat.EDGE0 else ModelFormat.MNN)
+    }
+
+    /**
+     * Download a complete checksum-manifest model bundle (GGUF trunk + tiled NPU experts).
+     * Every payload is written under a staging directory and SHA-256 verified before the directory
+     * is atomically renamed into models/. The GGUF main file is therefore never exposed early.
+     */
+    private suspend fun downloadChecksumBundle(
+        repoId: String,
+        manifestName: String,
+        order: List<DownloadSource>,
+        remoteFiles: List<TreeEntry>,
+        target: File,
+        partName: String,
+    ): LocalModel {
+        val part = File(target.parentFile, partName).apply { mkdirs() }
+        val manifestEntry = remoteFiles.firstOrNull { it.type == "file" && it.path == manifestName }
+            ?: throw IOException("模型仓库缺少 $manifestName")
+        val checksumFile = File(part, manifestName)
+        checksumFile.parentFile?.mkdirs()
+        // Always refresh the small checksum index; payload files remain resumable.
+        checksumFile.delete()
+        HttpDownload.partFile(checksumFile).delete()
+        _state.value = _state.value.copy(file = manifestName, totalBytes = manifestEntry.size)
+        fetch(urlsFor(repoId, manifestName, order), checksumFile, manifestEntry.size) { got ->
+            if (tick()) _state.value = _state.value.copy(doneBytes = got)
+        }
+        if (!checksumFile.isFile || checksumFile.length() != manifestEntry.size) {
+            throw IOException("模型校验清单下载不完整")
+        }
+
+        val checksums = linkedMapOf<String, String>()
+        val linePattern = Regex("^([0-9a-fA-F]{64})\\s+[* ]?(.+?)\\s*$")
+        checksumFile.readLines().forEachIndexed { index, raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+            val match = linePattern.matchEntire(line)
+                ?: throw IOException("SHA256SUMS 第 ${index + 1} 行格式错误")
+            val hash = match.groupValues[1].lowercase()
+            val path = match.groupValues[2].removePrefix("./")
+            if (path.startsWith("/") || path.contains('\\\\') ||
+                path.split('/').any { it.isEmpty() || it == "." || it == ".." }
+            ) throw IOException("模型清单包含不安全路径：$path")
+            if (checksums.put(path, hash) != null) throw IOException("模型清单重复列出文件：$path")
+        }
+        if (checksums.isEmpty()) throw IOException("SHA256SUMS 为空")
+
+        val required = buildList {
+            add("models/qwen4-les-hexagon.gguf")
+            add("experts-htp-tiled/manifest.json")
+            repeat(40) { add("experts-htp-tiled/layer_${it.toString().padStart(3, '0')}.bin") }
+        }
+        val missingRequired = required.filterNot(checksums::containsKey)
+        if (missingRequired.isNotEmpty()) {
+            throw IOException("Qwen4 Q3_K Compact 包不完整，缺少清单项：${missingRequired.take(4).joinToString()} ")
+        }
+
+        val remoteByPath = remoteFiles.filter { it.type == "file" }.associateBy { it.path }
+        val payload = checksums.map { (path, hash) ->
+            val remote = remoteByPath[path] ?: throw IOException("仓库缺少校验清单中的文件：$path")
+            if (remote.size <= 0L) throw IOException("文件大小无效：$path")
+            Triple(path, remote.size, hash)
+        }
+        val total = manifestEntry.size + payload.sumOf { it.second }
+        val have = payload.sumOf { (path, size, hash) ->
+            val file = File(part, path)
+            if (file.isFile && file.length() == size) {
+                val valid = sha256(file).equals(hash, ignoreCase = true)
+                if (valid) size else { file.delete(); HttpDownload.partFile(file).delete(); 0L }
+            } else 0L
+        }
+        val free = StatFs(target.parentFile!!.absolutePath).availableBytes
+        val remaining = (total - manifestEntry.size - have).coerceAtLeast(0L)
+        if (free < remaining + 256L * 1024 * 1024) {
+            throw IOException(I18n.s(R.string.data_9c1de2, Format.bytes(remaining), Format.bytes(free)))
+        }
+        var done = manifestEntry.size + have
+        _state.value = _state.value.copy(totalBytes = total, doneBytes = done)
+        for ((path, size, hash) in payload) {
+            coroutineContext.ensureActive()
+            val out = File(part, path)
+            if (out.isFile && out.length() == size && sha256(out).equals(hash, ignoreCase = true)) continue
+            if (out.exists()) out.delete()
+            _state.value = _state.value.copy(file = path)
+            val before = done - (HttpDownload.partFile(out).takeIf { it.exists() }?.length() ?: 0L)
+            fetch(urlsFor(repoId, path, order), out, size, hash) { got ->
+                done = before + got
+                if (tick()) _state.value = _state.value.copy(doneBytes = done)
+            }
+            if (!out.isFile || out.length() != size || !sha256(out).equals(hash, ignoreCase = true)) {
+                throw IOException("SHA-256 校验失败：$path")
+            }
+            done = before + size
+            _state.value = _state.value.copy(doneBytes = done)
+        }
+
+        val main = File(part, "models/qwen4-les-hexagon.gguf")
+        val expertDir = File(part, "experts-htp-tiled")
+        if (!main.isFile || !File(expertDir, "manifest.json").isFile ||
+            (0 until 40).any { !File(expertDir, "layer_${it.toString().padStart(3, '0')}.bin").isFile }
+        ) throw IOException("Qwen4 NPU 模型包缺少主模型或专家层文件")
+
+        if (!part.renameTo(target)) throw IOException(I18n.s(R.string.data_04dd9d))
+        val installed = repo.refresh().firstOrNull { it.path == File(target, "models/qwen4-les-hexagon.gguf").absolutePath }
+            ?: throw IOException("模型包已下载，但 IRIDIS 未能识别其中的 Qwen4 主模型")
+        return installed
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     /** One .litertlm file into models/ (resumable through its .part), listed only when complete. */
@@ -250,6 +376,24 @@ class MnnHub(private val repo: ModelRepository) {
         retry = { d -> start(scope, input, source, d, file, onDone) }
         job = scope.launch {
             try { onDone(download(input, source, demote, file)) } catch (_: Throwable) { /* reported through state */ }
+        }
+    }
+
+    /** Start a checksum-verified multi-file NPU bundle through the same persistent download job. */
+    fun startBundle(
+        scope: kotlinx.coroutines.CoroutineScope,
+        input: String,
+        manifestFile: String,
+        source: DownloadSource,
+        demote: DownloadSource? = null,
+        onDone: suspend (LocalModel) -> Unit,
+    ) {
+        if (job?.isActive == true) return
+        lastRequest = input to source
+        retry = { d -> startBundle(scope, input, manifestFile, source, d, onDone) }
+        job = scope.launch {
+            try { onDone(download(input, source, demote, bundleManifest = manifestFile)) }
+            catch (_: Throwable) { /* reported through state */ }
         }
     }
 
