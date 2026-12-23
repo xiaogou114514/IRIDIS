@@ -24,6 +24,8 @@ class MobiInferEngine(context: Context) : InferenceEngine {
     private val appContext = context.applicationContext
     private val appManager = appContext.getSystemService(ActivityManager::class.java)
     private val runtime = MobiInferRuntime(appContext)
+    // Mirror upstream MobiInfer: all stateful JNI operations share one serial dispatcher.
+    private val nativeDispatcher = Dispatchers.IO.limitedParallelism(1)
     @Volatile private var loaded = false
     @Volatile private var visionProjectorLoaded = false
 
@@ -31,7 +33,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         model: LocalModel,
         config: LoadConfig,
         onProgress: (Float) -> Unit,
-    ): ModelDetails = withContext(Dispatchers.IO) {
+    ): ModelDetails = withContext(nativeDispatcher) {
         val modelFile = File(model.path)
         require(modelFile.isFile) { "Qwen4 模型文件不存在：${modelFile.name}" }
         val packageRoot = modelFile.parentFile?.let { parent ->
@@ -141,7 +143,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         } catch (t: Throwable) {
             emit(GenEvent.Done(StopReason.ERROR, null, t.message ?: t.javaClass.simpleName))
         }
-    }.flowOn(Dispatchers.IO)
+    }.flowOn(nativeDispatcher)
 
     private fun readImage(path: String): ByteArray {
         val file = File(path)
@@ -186,11 +188,11 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         runtime.cancel()
     }
 
-    override suspend fun resetContext() = withContext(Dispatchers.IO) {
+    override suspend fun resetContext() = withContext(nativeDispatcher) {
         if (loaded) runtime.resetContext()
     }
 
-    override suspend fun unload() = withContext(Dispatchers.IO) {
+    override suspend fun unload() = withContext(nativeDispatcher) {
         if (loaded) runtime.unloadModel()
         runtime.close()
         loaded = false
