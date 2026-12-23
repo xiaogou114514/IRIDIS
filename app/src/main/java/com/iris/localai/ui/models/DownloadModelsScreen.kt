@@ -149,7 +149,7 @@ object DownloadText {
     /** What the detail sheet says the download fetches. */
     fun filesLine(item: RecommendedCatalog.Item): String = when (val k = item.kind) {
         is RecommendedCatalog.Kind.Gguf -> k.file
-        is RecommendedCatalog.Kind.Bundle -> "SHA256SUMS 校验的完整 NPU 包：主模型、40 层专家权重及配套文件"
+        is RecommendedCatalog.Kind.Bundle -> k.filesDescription
         is RecommendedCatalog.Kind.Hub -> when (item.engine) {
             RecommendedCatalog.Engine.MNN -> I18n.s(R.string.models_ddd4f5)
             RecommendedCatalog.Engine.LITERT -> I18n.s(R.string.models_b351da)
