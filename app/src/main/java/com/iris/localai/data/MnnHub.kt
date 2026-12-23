@@ -74,7 +74,7 @@ class MnnHub(private val repo: ModelRepository) {
         lastTick = now; return true
     }
 
-    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null): LocalModel = withContext(Dispatchers.IO) {
         val repoId = MnnModels.parseRepoId(input) ?: throw IOException(I18n.s(R.string.data_81c8d3))
         val name = ModelFiles.sanitizeFileName(repoId.substringAfter('/'))
         val modelsDir = repo.modelsDir // resolved once: shared Download/IRIDIS/models when available
@@ -90,7 +90,7 @@ class MnnHub(private val repo: ModelRepository) {
             val (order, all) = listAll(repoId, source, demote)
             sources = order
             if (bundleManifest != null) {
-                val result = downloadChecksumBundle(repoId, bundleManifest, order, all, target, partName)
+                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), order, all, target, partName)
                 lastDone = repoId
                 _state.value = State()
                 return@withContext result
@@ -159,6 +159,8 @@ class MnnHub(private val repo: ModelRepository) {
     private suspend fun downloadChecksumBundle(
         repoId: String,
         manifestName: String,
+        requiredFiles: List<String>,
+        primaryFile: String,
         order: List<DownloadSource>,
         remoteFiles: List<TreeEntry>,
         target: File,
@@ -196,14 +198,11 @@ class MnnHub(private val repo: ModelRepository) {
         }
         if (checksums.isEmpty()) throw IOException("SHA256SUMS 为空")
 
-        val required = buildList {
-            add("models/qwen4-les-hexagon.gguf")
-            add("experts-htp-tiled/manifest.json")
-            repeat(40) { add("experts-htp-tiled/layer_${it.toString().padStart(3, '0')}.bin") }
-        }
-        val missingRequired = required.filterNot(checksums::containsKey)
+        if (requiredFiles.isEmpty()) throw IOException("模型包没有声明必需文件")
+        if (primaryFile !in requiredFiles) throw IOException("主模型文件必须列入必需文件")
+        val missingRequired = requiredFiles.filterNot(checksums::containsKey)
         if (missingRequired.isNotEmpty()) {
-            throw IOException("Qwen4 Q3_K Compact 包不完整，缺少清单项：${missingRequired.take(4).joinToString()} ")
+            throw IOException("模型包不完整，缺少清单项：${missingRequired.take(4).joinToString()}")
         }
 
         val remoteByPath = remoteFiles.filter { it.type == "file" }.associateBy { it.path }
@@ -245,15 +244,11 @@ class MnnHub(private val repo: ModelRepository) {
             _state.value = _state.value.copy(doneBytes = done)
         }
 
-        val main = File(part, "models/qwen4-les-hexagon.gguf")
-        val expertDir = File(part, "experts-htp-tiled")
-        if (!main.isFile || !File(expertDir, "manifest.json").isFile ||
-            (0 until 40).any { !File(expertDir, "layer_${it.toString().padStart(3, '0')}.bin").isFile }
-        ) throw IOException("Qwen4 NPU 模型包缺少主模型或专家层文件")
+        if (!File(part, primaryFile).isFile) throw IOException("模型包缺少主模型文件：$primaryFile")
 
         if (!part.renameTo(target)) throw IOException(I18n.s(R.string.data_04dd9d))
-        val installed = repo.refresh().firstOrNull { it.path == File(target, "models/qwen4-les-hexagon.gguf").absolutePath }
-            ?: throw IOException("模型包已下载，但 IRIDIS 未能识别其中的 Qwen4 主模型")
+        val installed = repo.refresh().firstOrNull { it.path == File(target, primaryFile).absolutePath }
+            ?: throw IOException("模型包已下载，但 IRIDIS 未能识别主模型：$primaryFile")
         return installed
     }
 
@@ -384,15 +379,17 @@ class MnnHub(private val repo: ModelRepository) {
         scope: kotlinx.coroutines.CoroutineScope,
         input: String,
         manifestFile: String,
+        requiredFiles: List<String>,
+        primaryFile: String,
         source: DownloadSource,
         demote: DownloadSource? = null,
         onDone: suspend (LocalModel) -> Unit,
     ) {
         if (job?.isActive == true) return
         lastRequest = input to source
-        retry = { d -> startBundle(scope, input, manifestFile, source, d, onDone) }
+        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, d, onDone) }
         job = scope.launch {
-            try { onDone(download(input, source, demote, bundleManifest = manifestFile)) }
+            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile)) }
             catch (_: Throwable) { /* reported through state */ }
         }
     }
