@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import com.iris.localai.data.LocalModel
-import com.iris.localai.engine.load.Backend
 import com.mobiinfer.demo.LlamaEngine as MobiInferRuntime
 import java.io.File
 import java.security.MessageDigest
