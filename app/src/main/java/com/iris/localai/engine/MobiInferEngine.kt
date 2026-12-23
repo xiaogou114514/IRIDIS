@@ -1,5 +1,6 @@
 package com.iris.localai.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import com.iris.localai.data.GenerationStats
@@ -20,7 +21,9 @@ import kotlinx.coroutines.flow.flowOn
  * It never falls back to IRIDIS' unrelated llama.cpp HTP implementation.
  */
 class MobiInferEngine(context: Context) : InferenceEngine {
-    private val runtime = MobiInferRuntime(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val appManager = appContext.getSystemService(ActivityManager::class.java)
+    private val runtime = MobiInferRuntime(appContext)
     @Volatile private var loaded = false
     @Volatile private var visionProjectorLoaded = false
     private var activeContext = 0
@@ -57,7 +60,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         // 8 GiB is a conservative initial expert-residency budget for a 16 GiB handset.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
         val contextLength = config.contextLength.coerceIn(512, 32768)
-        runtime.loadModel(modelFile, experts, memoryBudgetMb = 8192, contextSize = contextLength)
+        runtime.loadModel(modelFile, experts, memoryBudgetMb = effectiveMemoryBudgetMb(), contextSize = contextLength)
             .getOrElse { throw EngineException("Qwen4 NPU 模型加载失败：${it.message}", it) }
         onProgress(0.88f)
 
@@ -122,6 +125,18 @@ class MobiInferEngine(context: Context) : InferenceEngine {
             emit(GenEvent.Done(StopReason.ERROR, null, t.message ?: t.javaClass.simpleName))
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun effectiveMemoryBudgetMb(): Int {
+        val manager = appManager ?: return 10_200
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        if (info.totalMem <= 0L) return 10_200
+        val totalMb = (info.totalMem / 1_000_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val reserveMb = maxOf(3_072, totalMb / 5)
+        val maxBudget = (((totalMb - reserveMb).coerceAtLeast(0) / 100) * 100)
+            .coerceAtLeast(3_800)
+        return minOf(10_200, maxBudget)
+    }
 
     override fun cancel() {
         runtime.cancel()
