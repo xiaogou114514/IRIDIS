@@ -1,3 +1,4 @@
+run-name: MobiInfer Qwen4 build (${{ github.ref_name }})
 name: mobiInfer-qwen4-npu
 
 concurrency:
