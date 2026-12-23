@@ -67,6 +67,17 @@ jobs:
       - name: Run Lite unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testFullDebugUnitTest
 
+      - name: Upload unit test reports even when tests fail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iridis-unit-test-reports
+          path: |
+            app/build/reports/tests/testFullDebugUnitTest/**
+            app/build/test-results/testFullDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Build installable IRIDIS Lite Debug APK with MobiInfer runtime
         run: |
           ./gradlew --no-daemon --stacktrace \
