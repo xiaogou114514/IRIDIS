@@ -22,7 +22,13 @@ object RecommendedCatalog {
         /** Whole-repo download through MnnHub.start (MNN folder / LiteRT file / Q4 GGUF picked automatically); 2.4.4: [file] = that one file instead. */
         data class Hub(val repoId: String, val file: String? = null) : Kind
         /** A checksum-indexed multi-file package (e.g. Hexagon tiled-expert NPU weights). */
-        data class Bundle(val repoId: String, val manifestFile: String = "SHA256SUMS") : Kind
+        data class Bundle(
+            val repoId: String,
+            val manifestFile: String = "SHA256SUMS",
+            val requiredFiles: List<String>,
+            val primaryFile: String,
+            val filesDescription: String,
+        ) : Kind
         /** One known GGUF file (+ optional vision projector) through MnnHub.startGguf. */
         data class Gguf(
             val repoId: String, val file: String, val size: Long, val mmproj: String? = null, val mmprojSize: Long = 0, val localName: String? = null,
@@ -145,6 +151,11 @@ object RecommendedCatalog {
     const val MINICPM5_LCO_SHA256 = "eaf2ebe86871055a18785b2dc2ab57879db6da36bf6d01bf0a5742aef5870e17"
     const val QWEN4_Q3K_COMPACT_REPO = "fengerhu1/Qwen4-35B-A3B-gguf-hexagon-q3k-compact"
     const val QWEN4_Q3K_COMPACT_BYTES = 28_936_224_386L
+    val QWEN4_Q3K_REQUIRED_FILES: List<String> = buildList {
+        add("models/qwen4-les-hexagon.gguf")
+        add("experts-htp-tiled/manifest.json")
+        repeat(40) { add("experts-htp-tiled/layer_${it.toString().padStart(3, '0')}.bin") }
+    }
 
     val ITEMS: List<Item> = listOf(
         // ---- 对话（3.3.3 RJ 12-06 清单）：每张卡可切 Q4_0 / Q4_K_M / MNN / LiteRT；文件大小 HF tree API + 魔搭同名同 sha256 已核 2026-12-06 ----
@@ -202,7 +213,12 @@ object RecommendedCatalog {
             "qwen4-35b-a3b-q3k-compact-npu", Section.CHAT, "Qwen4-35B-A3B",
             "Q3_K Compact · Snapdragon NPU · 完整专家包",
             QWEN4_Q3K_COMPACT_BYTES, Engine.NPU,
-            Kind.Bundle(QWEN4_Q3K_COMPACT_REPO), top = true,
+            Kind.Bundle(
+                repoId = QWEN4_Q3K_COMPACT_REPO,
+                requiredFiles = QWEN4_Q3K_REQUIRED_FILES,
+                primaryFile = "models/qwen4-les-hexagon.gguf",
+                filesDescription = "SHA256SUMS 校验的完整 NPU 包：主模型、40 层专家权重及配套文件",
+            ), top = true,
             quant = "Q3_K Compact", licence = APACHE, variant = "Q3_K Compact",
         ),
         // 实验: Edge0-35B（Qwen3.6-35B-A3B 底座 + LoRA + prerouter，SSD 流式专家，仅 CPU / i8mm）。
