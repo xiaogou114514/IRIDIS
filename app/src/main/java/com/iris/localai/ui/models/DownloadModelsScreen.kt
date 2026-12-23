@@ -461,7 +461,7 @@ fun DownloadModelsScreen(onBack: () -> Unit, onTryPrompt: (String) -> Unit, vm: 
         RecDetailSheet(
             item, status(item), size(item), ramHint(item), actions, mtpPath = ggufPath(item),
             starred = item.repoId?.let { com.iris.localai.data.ModelBookmarks.has(favorites, it) },
-            onStar = { item.repoId?.let { r -> vm.toggleFavorite(r, mnn = item.kind is RecommendedCatalog.Kind.Hub || item.kind is RecommendedCatalog.Kind.Bundle) } },
+            onStar = { item.repoId?.let { r -> vm.toggleFavorite(r, mnn = item.kind is RecommendedCatalog.Kind.Hub) } },
             onTry = item.demoPrompt?.takeIf { l != null }?.let { p -> {
                 if (l != null && l.path != loadedPath) vm.load(l)
                 detailId = null
