@@ -47,6 +47,7 @@ class LlamaEngine(context: Context) {
     private external fun load(modelPath: String, expertsPath: String?, memoryBudgetMb: Int, contextSize: Int): Int
     private external fun loadMmproj(mmprojPath: String, imageMaxSliceNums: Int): Int
     private external fun setSamplingTemperatureNative(temp: Float)
+    private external fun setEnableThinkingNative(enable: Boolean)
     private external fun prepare(): Int
     private external fun lastErrorNative(): String
     private external fun systemInfo(): String
@@ -129,6 +130,7 @@ class LlamaEngine(context: Context) {
         currentImages: Array<ByteArray>,
         maxTokens: Int,
         temperature: Float,
+        enableThinking: Boolean,
     ): Sequence<String> {
         check(prepared) { "MobiInfer model is not prepared" }
         require(roles.size == texts.size && roles.size == historyImageCounts.size) { "History arrays length mismatch" }
@@ -144,6 +146,7 @@ class LlamaEngine(context: Context) {
         for (image in currentImages) {
             check(prefillImage(image, image.size) == 0) { nativeError("Image prefill failed") }
         }
+        setEnableThinkingNative(enableThinking)
         setSamplingTemperatureNative(temperature.coerceIn(0f, 2f))
         check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
         return sequence {
