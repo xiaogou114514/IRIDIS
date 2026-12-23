@@ -200,6 +200,11 @@ class MnnHub(private val repo: ModelRepository) {
 
         if (requiredFiles.isEmpty()) throw IOException("模型包没有声明必需文件")
         if (primaryFile !in requiredFiles) throw IOException("主模型文件必须列入必需文件")
+        (requiredFiles + primaryFile + manifestName).forEach { path ->
+            if (path.isBlank() || path.startsWith("/") || path.contains(92.toChar()) ||
+                path.split('/').any { it.isEmpty() || it == "." || it == ".." }
+            ) throw IOException("模型包配置包含不安全路径：$path")
+        }
         val missingRequired = requiredFiles.filterNot(checksums::containsKey)
         if (missingRequired.isNotEmpty()) {
             throw IOException("模型包不完整，缺少清单项：${missingRequired.take(4).joinToString()}")
