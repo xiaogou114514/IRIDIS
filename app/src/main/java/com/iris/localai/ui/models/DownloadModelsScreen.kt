@@ -149,6 +149,7 @@ object DownloadText {
     /** What the detail sheet says the download fetches. */
     fun filesLine(item: RecommendedCatalog.Item): String = when (val k = item.kind) {
         is RecommendedCatalog.Kind.Gguf -> k.file
+        is RecommendedCatalog.Kind.Bundle -> "SHA256SUMS 校验的完整 NPU 包：主模型、40 层专家权重及配套文件"
         is RecommendedCatalog.Kind.Hub -> when (item.engine) {
             RecommendedCatalog.Engine.MNN -> I18n.s(R.string.models_ddd4f5)
             RecommendedCatalog.Engine.LITERT -> I18n.s(R.string.models_b351da)
@@ -231,7 +232,7 @@ fun DownloadModelsScreen(onBack: () -> Unit, onTryPrompt: (String) -> Unit, vm: 
     fun ggufPath(item: RecommendedCatalog.Item): String? =
         if (item.kind is RecommendedCatalog.Kind.Gguf) local(item)?.takeIf { it.format == ModelFormat.GGUF }?.path else null
     fun status(item: RecommendedCatalog.Item): RecStatus = when (val k = item.kind) {
-        is RecommendedCatalog.Kind.Hub, is RecommendedCatalog.Kind.Gguf -> {
+        is RecommendedCatalog.Kind.Hub, is RecommendedCatalog.Kind.Bundle, is RecommendedCatalog.Kind.Gguf -> {
             val l = local(item)
             RecStatus.forHub(item.repoId.orEmpty(), if (RecommendedCatalog.ownsHub(item)) hub else hub.copy(repoId = ""), l != null || item.repoId in embedDone, l != null && l.path == loadedPath)
         }
@@ -460,7 +461,7 @@ fun DownloadModelsScreen(onBack: () -> Unit, onTryPrompt: (String) -> Unit, vm: 
         RecDetailSheet(
             item, status(item), size(item), ramHint(item), actions, mtpPath = ggufPath(item),
             starred = item.repoId?.let { com.iris.localai.data.ModelBookmarks.has(favorites, it) },
-            onStar = { item.repoId?.let { r -> vm.toggleFavorite(r, mnn = item.kind is RecommendedCatalog.Kind.Hub) } },
+            onStar = { item.repoId?.let { r -> vm.toggleFavorite(r, mnn = item.kind is RecommendedCatalog.Kind.Hub || item.kind is RecommendedCatalog.Kind.Bundle) } },
             onTry = item.demoPrompt?.takeIf { l != null }?.let { p -> {
                 if (l != null && l.path != loadedPath) vm.load(l)
                 detailId = null
