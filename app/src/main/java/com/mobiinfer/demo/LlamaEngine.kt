@@ -1,0 +1,136 @@
+package com.mobiinfer.demo
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Minimal JNI-compatible host for MobiInfer's existing llama_jni.cpp.
+ *
+ * IMPORTANT: the native symbols are exported for the binary class name
+ * com.mobiinfer.demo.LlamaEngine. Keep this class name/package stable unless
+ * the C++ JNI exports are renamed at the same time.
+ *
+ * This is deliberately a narrow bridge, not a replacement for IRIDIS'
+ * InferenceEngine. The IRIDIS adapter owns prompt formatting, cancellation,
+ * lifecycle and UI integration.
+ */
+class LlamaEngine(context: Context) {
+    private val appContext = context.applicationContext
+    private val closed = AtomicBoolean(false)
+    @Volatile private var initialized = false
+    @Volatile private var loaded = false
+
+    companion object {
+        private const val TAG = "IrisMobiInfer"
+        @Volatile private var libraryError: String? = null
+
+        /** Load the MobiInfer native library once, preserving the real linker error. */
+        @Synchronized
+        fun loadNativeLibraries(): String? {
+            libraryError?.let { return it }
+            return try {
+                System.loadLibrary("mobiinfer")
+                null
+            } catch (t: Throwable) {
+                ("Unable to load libmobiinfer.so: " +
+                    (t.message ?: t.javaClass.simpleName)).also { libraryError = it }
+            }
+        }
+    }
+
+    private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
+    private external fun nativeGetActiveBackend(): String
+    private external fun nativeGetBackendDescription(): String
+    private external fun load(modelPath: String, expertsPath: String?, memoryBudgetMb: Int, contextSize: Int): Int
+    private external fun prepare(): Int
+    private external fun lastErrorNative(): String
+    private external fun systemInfo(): String
+    private external fun processSystemPrompt(systemPrompt: String): Int
+    private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
+    private external fun generateNextToken(): String?
+    private external fun nativeCancelGeneration()
+    private external fun unload()
+    private external fun shutdown()
+
+    @Synchronized
+    fun initialize(allowHtp: Boolean = true): Result<Unit> = runCatching {
+        check(!closed.get()) { "MobiInfer bridge is closed" }
+        loadNativeLibraries()?.let { error(it) }
+        if (initialized) return@runCatching
+        val nativeDir = appContext.applicationInfo.nativeLibraryDir
+        val probe = File(appContext.noBackupFilesDir, "mobiinfer/htp-probe").apply {
+            parentFile?.mkdirs()
+        }
+        init(nativeDir, allowHtp, probe.absolutePath)
+        initialized = true
+        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}")
+    }
+
+    @Synchronized
+    fun loadModel(
+        modelPath: File,
+        expertsDirectory: File,
+        memoryBudgetMb: Int,
+        contextSize: Int,
+    ): Result<Unit> = runCatching {
+        check(initialized) { "MobiInfer runtime is not initialized" }
+        check(modelPath.isFile) { "Model file does not exist: ${modelPath.name}" }
+        check(expertsDirectory.isDirectory) { "Tiled expert directory is missing" }
+        require(memoryBudgetMb > 0) { "Memory budget must be positive" }
+        require(contextSize >= 512) { "Context length must be at least 512" }
+        check(load(modelPath.absolutePath, expertsDirectory.absolutePath, memoryBudgetMb, contextSize) == 0) {
+            nativeError("Model load failed")
+        }
+        check(prepare() == 0) { nativeError("Runtime preparation failed") }
+        loaded = true
+    }
+
+    fun backend(): Pair<String, String> {
+        check(initialized) { "MobiInfer runtime is not initialized" }
+        return nativeGetActiveBackend() to nativeGetBackendDescription()
+    }
+
+    fun deviceInfo(): String = if (initialized) systemInfo() else "MobiInfer runtime not initialized"
+
+    /** Synchronous native token stream. Call from a worker dispatcher, never the main thread. */
+    fun generate(systemPrompt: String, userPrompt: String, maxTokens: Int): Sequence<String> {
+        check(loaded) { "No MobiInfer model is loaded" }
+        require(maxTokens > 0)
+        check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
+        check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
+        return sequence {
+            repeat(maxTokens) {
+                val piece = generateNextToken() ?: return@sequence
+                if (piece.isNotEmpty()) yield(piece)
+            }
+        }
+    }
+
+    fun cancel() {
+        if (loaded && !closed.get()) runCatching { nativeCancelGeneration() }
+    }
+
+    @Synchronized
+    fun unloadModel() {
+        if (!initialized || !loaded) return
+        runCatching { unload() }
+        loaded = false
+    }
+
+    @Synchronized
+    fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        if (initialized) {
+            runCatching { if (loaded) unload() }
+            runCatching { shutdown() }
+        }
+        loaded = false
+        initialized = false
+    }
+
+    private fun nativeError(fallback: String): String =
+        runCatching { lastErrorNative().takeIf { it.isNotBlank() } ?: fallback }
+            .getOrDefault(fallback)
+}
