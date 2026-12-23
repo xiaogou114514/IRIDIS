@@ -387,7 +387,7 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         val repo = item.repoId ?: return null
         val k = item.kind
         if (k is RecommendedCatalog.Kind.Gguf) return list.firstOrNull { it.fileName == ModelFiles.sanitizeFileName(k.localFile) }
-        if (k is RecommendedCatalog.Kind.Bundle) return list.firstOrNull(MobiInferEngine::matches)
+        if (k is RecommendedCatalog.Kind.Bundle) return list.firstOrNull { MobiInferEngine.matches(it) }
         // a named file (the Dimensity NPU build) is installed only when that very file is on disk.
         if (k is RecommendedCatalog.Kind.Hub && k.file != null) return list.firstOrNull { it.fileName == ModelFiles.sanitizeFileName(k.file) }
         return list.firstOrNull { RecommendedCatalog.matchesLocal(repo, it.fileName) }
