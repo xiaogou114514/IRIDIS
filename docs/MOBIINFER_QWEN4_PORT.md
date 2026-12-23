@@ -20,9 +20,17 @@ Qwen4-MobiInfer/
 
 IRIDIS recognizes this directory as one GGUF model and copies the complete tree. The adapter checks the known SHA-256 of the tiled-expert manifest before native loading. The native MobiInfer runtime remains responsible for validating and opening its expert shards and the DFlash2 assets.
 
-## Build the native runtime on Windows
+## Build the native runtime in GitHub Actions (recommended)
 
-The Hexagon SDK is required. Set `HEXAGON_SDK_ROOT` to the SDK directory containing `build/cmake/hexagon_fun.cmake`. The script fetches the pinned MobiInfer commit, builds its ARM64 Android runtime with MobiInfer's upstream shared-library layout, and stages the complete set of required runtime libraries and v79 DSP skel into `prebuilt-mobiinfer`.
+A cloud workflow now builds inside `ghcr.io/snapdragon-toolchain/arm64-android:v0.3`, the Qualcomm Android/Hexagon toolchain image already used by IRIDIS' native image-generation build. It installs the Android SDK packages, builds the pinned MobiInfer commit, checks for `libmobiinfer.so`, `libggml-hexagon.so` and the v79 DSP skel, then builds the IRIDIS Lite Release APK with the staged runtime.
+
+The workflow is `.github/workflows/mobiinfer-qwen4-npu.yml`. It runs on pushes to `feature/mobiinfer-qwen4-npu-port` and can also be started manually from the GitHub Actions page. Successful runs publish two 14-day artifacts: the ARM64 MobiInfer runtime libraries and the IRIDIS APK. No Windows computer is needed for this build path. The workflow must complete successfully before the APK can be treated as build-verified; a real SM8750 device test is still required.
+
+The Linux build script is `scripts/build-mobiinfer-runtime.sh`. It pins MobiInfer to commit `96137656151f2cf0cfd5306f5bafc95077b85a3d` and refuses to continue if the Hexagon SDK or v79 skel is missing.
+
+## Build the native runtime on Windows (alternative)
+
+The Hexagon SDK is required. Set `HEXAGON_SDK_ROOT` to the SDK directory containing `build/cmake/hexagon_fun.cmake`. The PowerShell script fetches the same pinned MobiInfer commit, builds its ARM64 Android runtime with MobiInfer's upstream shared-library layout, and stages the complete set of required runtime libraries and v79 DSP skel into `prebuilt-mobiinfer`.
 
 From the IRIDIS repository root, run:
 
