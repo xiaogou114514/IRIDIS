@@ -94,6 +94,8 @@ object DownloadSources {
             listOf("Spark-X2.6-1.7B", "Spark-X2.6-4B", "MiniCPM5-15B-A2.5B").map { "bartowski/$it-GGUF" }).forEach { put(it, MsRepo(it)) }
         put("taobao-mnn/stable-diffusion-v1-5-mnn-general", MsRepo("MNN/stable-diffusion-v1-5-mnn", "general/"))
         put("csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03", MsRepo("csukuangfj/sherpa-onnx-zipformer-ctc-zh-int8-2025-07-03"))
+        // Qwen4-35B-A3B Q3_K Compact v2: exact ModelScope mirror of the Hexagon bundle.
+        put("fengerhu1/Qwen4-35B-A3B-gguf-hexagon-q3k-compact", MsRepo("fengerhu1/Qwen4-35B-A3B-gguf-hexagon-q3k-compact"))
     }
 
     /**
