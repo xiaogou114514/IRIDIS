@@ -249,7 +249,12 @@ object RecommendedCatalog {
      * expert cache stay resident), so the author's figure is ~3 GB of RAM for the 21.95 GB asset folder
      * (Edge0 README, not measured on our devices). Only Edge0 is special-cased.
      */
-    fun runBytes(item: Item): Long = if (item.engine == Engine.EDGE0) EDGE0_RUN_BYTES else item.sizeBytes
+    fun runBytes(item: Item): Long = when {
+        item.engine == Engine.EDGE0 -> EDGE0_RUN_BYTES
+        // MobiInfer's Qwen4 Q3_K Compact runtime budgets ~10.2 GB for inference; 28.9 GB is disk size.
+        item.id == "qwen4-35b-a3b-q3k-compact-npu" -> 10_200_000_000L
+        else -> item.sizeBytes
+    }
     const val EDGE0_RUN_BYTES = 3_000_000_000L
     fun byId(id: String): Item? = ITEMS.firstOrNull { it.id == id }
     fun byRepo(repoId: String): Item? = ITEMS.firstOrNull { it.repoId == repoId }
