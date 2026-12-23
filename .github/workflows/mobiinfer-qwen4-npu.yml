@@ -18,8 +18,8 @@ jobs:
         shell: bash
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: "2"
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
     steps:
       - name: Install build utilities
         run: |
@@ -42,7 +42,7 @@ jobs:
           curl -fL --retry 4 -o "$TOOLS_ZIP" "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
           echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $TOOLS_ZIP" | sha256sum --check -
           unzip -q "$TOOLS_ZIP" -d "$TOOLS_DIR"
-          cp -a "$TOOLS_DIR/cmdline-tools/." "$ANDROID_HOME/cmdline-tools/latest/"
+          cp -R "$TOOLS_DIR/cmdline-tools/." "$ANDROID_HOME/cmdline-tools/latest/"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           mkdir -p "$HOME/.android"
           touch "$HOME/.android/repositories.cfg"
