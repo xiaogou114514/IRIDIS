@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
 import com.iris.localai.engine.EngineFactory
+import com.iris.localai.engine.MobiInferEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +101,14 @@ class ModelRepository(private val context: Context) {
 
     /** a GGUF model folder (main .gguf + optional mmproj*.gguf) lists its main(s); everything else as [entryOf]. */
     private fun entriesOf(f: File, mnn: Boolean): List<LocalModel> {
+        // MobiInfer's Qualcomm Qwen4 package keeps the target GGUF under models/ and
+        // its 40 tiled expert layers beside it. Register the nested target as one GGUF model.
+        if (f.isDirectory && !f.name.endsWith(PART_SUFFIX)) {
+            val target = File(f, "models/qwen4-les-hexagon.gguf")
+            if (target.isFile && File(f, "experts-htp-tiled").isDirectory) {
+                return listOf(LocalModel(target.name, target.absolutePath, MnnModels.folderSize(f), ModelFormat.GGUF))
+            }
+        }
         // an Edge0 asset folder holds .gguf files too — never list them as GGUF models.
         if (f.isDirectory && !f.name.endsWith(PART_SUFFIX) && Edge0Assets.isAssetDir(f)) return listOfNotNull(entryOf(f, mnn))
         if (f.isDirectory && !f.name.endsWith(PART_SUFFIX) && !f.name.startsWith(".") && ModelFormat.GGUF in EngineFactory.supportedFormats) {
@@ -429,7 +438,7 @@ class ModelRepository(private val context: Context) {
                     val mime = c.getString(2).orEmpty()
                     val size = if (c.isNull(3)) -1L else c.getLong(3)
                     if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (depth < 2) walk(id, "$prefix$name/", depth + 1)
+                        if (depth < 4) walk(id, "$prefix$name/", depth + 1)
                     } else if (MnnModels.shouldCopy(name)) {
                         entries += Entry(prefix + name, id, size)
                     }
@@ -437,6 +446,75 @@ class ModelRepository(private val context: Context) {
             }
         }
         walk(rootId, "", 0)
+        // MobiInfer Qwen4 GSQ-RCO is a directory bundle, not a standalone GGUF:
+        // models/qwen4-les-hexagon.gguf + experts-htp-tiled/<layer files> + optional draft/mmproj.
+        val mobiTarget = entries.firstOrNull { it.rel == "models/qwen4-les-hexagon.gguf" }
+        val hasTiledExperts = entries.any { it.rel.startsWith("experts-htp-tiled/") }
+        if (mobiTarget != null && hasTiledExperts) {
+            if (ModelFormat.GGUF !in EngineFactory.supportedFormats) throw IOException("此版本不支持 GGUF 模型")
+            val root = this@ModelRepository.modelsDir
+            val folderName = sanitizeFileName(
+                resolver.query(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
+                    arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    ?: "Qwen4-MobiInfer",
+            )
+            val targetDir = File(root, folderName)
+            if (targetDir.exists() || find("qwen4-les-hexagon.gguf") != null) throw IOException(I18n.s(R.string.data_f95dbe, folderName))
+            val total = entries.sumOf { it.size.coerceAtLeast(0) }
+            if (total > 0) {
+                val free = StatFs(root.absolutePath).availableBytes
+                if (free < total + 512L * 1024 * 1024) throw IOException(I18n.s(R.string.data_9c1de2, Format.bytes(total), Format.bytes(free)))
+            }
+            val partDir = File(root, folderName + PART_SUFFIX)
+            if (!activeParts.add(partDir.name)) throw IOException(I18n.s(R.string.data_8a5901, folderName))
+            try {
+                partDir.deleteRecursively()
+                partDir.mkdirs()
+                val buf = ByteArray(1 shl 20)
+                var copied = 0L
+                var lastReport = 0L
+                for (entry in entries) {
+                    coroutineContext.ensureActive()
+                    val out = File(partDir, entry.rel).apply { parentFile?.mkdirs() }
+                    val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, entry.docId)
+                    (resolver.openInputStream(uri) ?: throw IOException(I18n.s(R.string.data_31f711, entry.rel))).use { ins ->
+                        out.outputStream().buffered(1 shl 20).use { os ->
+                            var fileCopied = 0L
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = ins.read(buf)
+                                if (n < 0) break
+                                os.write(buf, 0, n)
+                                copied += n
+                                fileCopied += n
+                                if (total > 0 && copied - lastReport > 8L * 1024 * 1024) {
+                                    lastReport = copied
+                                    onProgress((copied.toDouble() / total).toFloat().coerceIn(0f, 1f))
+                                }
+                            }
+                            if (!ModelFiles.copyComplete(fileCopied, entry.size)) {
+                                throw IOException(I18n.s(R.string.mm245_incomplete, entry.rel))
+                            }
+                        }
+                    }
+                }
+                val copiedTarget = File(partDir, "models/qwen4-les-hexagon.gguf")
+                val copiedExperts = File(partDir, "experts-htp-tiled")
+                if (!copiedTarget.isFile || !copiedExperts.isDirectory ||
+                    copiedExperts.walkTopDown().none { it.isFile }
+                ) throw IOException("MobiInfer 模型包不完整：缺少主模型或 tiled experts")
+                if (!partDir.renameTo(targetDir)) throw IOException(I18n.s(R.string.data_04dd9d))
+            } catch (t: Throwable) {
+                partDir.deleteRecursively()
+                throw t
+            } finally {
+                activeParts.remove(partDir.name)
+            }
+            onProgress(1f)
+            refresh()
+            val imported = File(targetDir, "models/qwen4-les-hexagon.gguf")
+            return@withContext LocalModel(imported.name, imported.absolutePath, total, ModelFormat.GGUF)
+        }
         val topNames = entries.filter { '/' !in it.rel }.map { it.rel }.toSet()
         // 导入 Edge0 资产目录（整个文件夹原样复制）。
         val edge0 = Edge0Assets.isFileSet(topNames)
