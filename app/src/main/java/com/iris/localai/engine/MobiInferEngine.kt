@@ -136,7 +136,16 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         activeContext = 0
     }
 
-    private companion object {
-        const val TAG = "IrisMobiInfer"
+    companion object {
+        const val ENGINE_ID = "mobiinfer-qwen4-htp"
+        private const val TAG = "IrisMobiInfer"
+
+        fun matches(model: LocalModel): Boolean {
+            if (!model.fileName.equals("qwen4-les-hexagon.gguf", ignoreCase = true)) return false
+            val file = File(model.path)
+            val parent = file.parentFile ?: return false
+            val root = if (parent.name.equals("models", ignoreCase = true)) parent.parentFile else parent
+            return root?.let { File(it, "experts-htp-tiled").isDirectory } == true
+        }
     }
 }
