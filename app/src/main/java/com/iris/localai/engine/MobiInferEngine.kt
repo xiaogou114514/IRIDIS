@@ -199,7 +199,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
 
     companion object {
         const val ENGINE_ID = "mobiinfer-qwen4-htp"
-        private const val EXPERT_MANIFEST_SHA256 = "87f21ea81a30d8ddf9c0798882c480d25fcb5c6b9a85956e83ffb9faa2731be7"
+        private const val EXPERT_MANIFEST_SHA256 = "2e1c1fdb8d4669b89460f1fede0e4452d573143ac3cad8787d589a41f522dffc"
         private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
         private const val TAG = "IrisMobiInfer"
 
