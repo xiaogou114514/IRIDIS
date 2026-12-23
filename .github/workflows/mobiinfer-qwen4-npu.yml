@@ -36,14 +36,22 @@ jobs:
 
       - name: Install pinned Android SDK packages
         run: |
-          test -x "$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager" || { echo "Android command-line tools are missing" >&2; exit 1; }
-          export PATH="$ANDROID_HOME/cmdline-tools/16.0/bin:$ANDROID_HOME/platform-tools:$PATH"
+          TOOLS_ZIP="$RUNNER_TEMP/commandlinetools-linux.zip"
+          TOOLS_DIR="$RUNNER_TEMP/android-commandlinetools"
+          mkdir -p "$TOOLS_DIR" "$ANDROID_HOME/cmdline-tools/latest"
+          curl -fL --retry 4 -o "$TOOLS_ZIP" "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $TOOLS_ZIP" | sha256sum --check -
+          unzip -q "$TOOLS_ZIP" -d "$TOOLS_DIR"
+          cp -a "$TOOLS_DIR/cmdline-tools/." "$ANDROID_HOME/cmdline-tools/latest/"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$HOME/.android"
+          touch "$HOME/.android/repositories.cfg"
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           echo "ndk.path=$ANDROID_HOME/ndk/27.2.12479018" >> local.properties
           java -version
-          "${ANDROID_HOME}/ndk/27.2.12479018/ndk-build" --version
+          "$ANDROID_HOME/ndk/27.2.12479018/ndk-build" --version
 
       - name: Extract verified MobiInfer v0.5.11 native runtime from official APK
         run: bash scripts/build-mobiinfer-runtime.sh
