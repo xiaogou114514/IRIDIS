@@ -31,12 +31,6 @@ $appDir = Join-Path $mobiRoot "Android-App/MobiInfer-Android"
 $gradleFile = Join-Path $appDir "app/build.gradle.kts"
 if (-not (Test-Path $gradleFile)) { throw "MobiInfer Android 工程目录不完整：$appDir" }
 
-# Keep llama.cpp/ggml core static inside libmobiinfer.so. The Hexagon backend
-# and its DSP skels remain separate runtime DSOs and are packaged beside it.
-$gradleText = [IO.File]::ReadAllText($gradleFile)
-$gradleText = $gradleText.Replace('-DBUILD_SHARED_LIBS=ON', '-DBUILD_SHARED_LIBS=OFF')
-[IO.File]::WriteAllText($gradleFile, $gradleText, [Text.UTF8Encoding]::new($false))
-
 Push-Location $appDir
 try {
     & .\gradlew.bat :app:assembleRelease -PskipImageGen=1
