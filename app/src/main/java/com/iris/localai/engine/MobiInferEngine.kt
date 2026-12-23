@@ -8,6 +8,7 @@ import com.iris.localai.data.LocalModel
 import com.iris.localai.engine.load.Backend
 import com.mobiinfer.demo.LlamaEngine as MobiInferRuntime
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         require(experts.isDirectory) {
             "缺少 experts-htp-tiled 专家权重目录。该 Qwen4 NPU 包不能作为普通 GGUF 加载。"
         }
+        verifyExpertsManifest(experts)
 
         onProgress(0.03f)
         runtime.initialize(allowHtp = true).getOrElse {
@@ -126,6 +128,26 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         }
     }.flowOn(Dispatchers.IO)
 
+    private fun verifyExpertsManifest(experts: File) {
+        val manifest = File(experts, "manifest.json")
+        require(manifest.isFile && manifest.length() in 1..(8L * 1024 * 1024)) {
+            "Qwen4 tiled-expert manifest 缺失或大小异常"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        manifest.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        require(actual.equals(EXPERT_MANIFEST_SHA256, ignoreCase = true)) {
+            "Qwen4 tiled-expert manifest 校验失败；当前文件不是受支持的 MobiInfer Q3_K 包"
+        }
+    }
+
     private fun effectiveMemoryBudgetMb(): Int {
         val manager = appManager ?: return 10_200
         val info = ActivityManager.MemoryInfo()
@@ -156,6 +178,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
 
     companion object {
         const val ENGINE_ID = "mobiinfer-qwen4-htp"
+        private const val EXPERT_MANIFEST_SHA256 = "87f21ea81a30d8ddf9c0798882c480d25fcb5c6b9a85956e83ffb9faa2731be7"
         private const val TAG = "IrisMobiInfer"
 
         fun matches(model: LocalModel): Boolean {
