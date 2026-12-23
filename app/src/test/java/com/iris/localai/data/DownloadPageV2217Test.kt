@@ -27,6 +27,12 @@ class DownloadPageV2217Test {
         assertEquals(28_936_224_386L, qwen4.sizeBytes)
         assertEquals(10_200_000_000L, RecommendedCatalog.runBytes(qwen4))
         assertTrue(qwen4.kind is RecommendedCatalog.Kind.Bundle)
+        val qwenBundle = qwen4.kind as RecommendedCatalog.Kind.Bundle
+        assertEquals("SHA256SUMS", qwenBundle.manifestFile)
+        assertEquals("models/qwen4-les-hexagon.gguf", qwenBundle.primaryFile)
+        assertEquals(42, qwenBundle.requiredFiles.size)
+        assertTrue(qwenBundle.requiredFiles.contains("experts-htp-tiled/layer_039.bin"))
+        assertTrue(qwenBundle.filesDescription.contains("40 层"))
         assertEquals(
             DownloadSources.MsRepo(RecommendedCatalog.QWEN4_Q3K_COMPACT_REPO),
             DownloadSources.modelScopeFor(RecommendedCatalog.QWEN4_Q3K_COMPACT_REPO),
