@@ -164,7 +164,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
                 digest.update(buffer, 0, count)
             }
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         require(actual.equals(EXPERT_MANIFEST_SHA256, ignoreCase = true)) {
             "Qwen4 tiled-expert manifest 校验失败；当前文件不是受支持的 MobiInfer Q3_K 包"
         }
