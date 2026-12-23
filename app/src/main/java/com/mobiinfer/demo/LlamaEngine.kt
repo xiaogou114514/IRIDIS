@@ -41,6 +41,8 @@ class LlamaEngine(context: Context) {
         }
     }
 
+    private external fun nativeSetCacheDir(cacheDir: String)
+    private external fun setImageTokenLimitsNative(minTokens: Int, maxTokens: Int)
     private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
@@ -85,6 +87,7 @@ class LlamaEngine(context: Context) {
         check(initialized) { "MobiInfer runtime is not initialized" }
         check(modelPath.isFile) { "Model file does not exist: ${modelPath.name}" }
         check(expertsDirectory.isDirectory) { "Tiled expert directory is missing" }
+        setImageTokenLimitsNative(64, 1024)
         require(memoryBudgetMb > 0) { "Memory budget must be positive" }
         require(contextSize >= 512) { "Context length must be at least 512" }
         check(load(modelPath.absolutePath, expertsDirectory.absolutePath, memoryBudgetMb, contextSize) == 0) {
