@@ -125,6 +125,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
                 currentImages = currentImages,
                 maxTokens = params.maxNewTokens.coerceAtLeast(1),
                 temperature = params.temperature,
+                enableThinking = !params.disableThinking,
             )
             var generated = 0
             for (piece in stream) {
