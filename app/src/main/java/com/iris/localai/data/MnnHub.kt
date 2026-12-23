@@ -189,7 +189,7 @@ class MnnHub(private val repo: ModelRepository) {
                 ?: throw IOException("SHA256SUMS 第 ${index + 1} 行格式错误")
             val hash = match.groupValues[1].lowercase()
             val path = match.groupValues[2].removePrefix("./")
-            if (path.startsWith("/") || path.contains('\\\\') ||
+            if (path.startsWith("/") || path.contains(92.toChar()) ||
                 path.split('/').any { it.isEmpty() || it == "." || it == ".." }
             ) throw IOException("模型清单包含不安全路径：$path")
             if (checksums.put(path, hash) != null) throw IOException("模型清单重复列出文件：$path")
