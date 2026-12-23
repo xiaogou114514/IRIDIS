@@ -20,6 +20,8 @@ val keystoreProps = Properties().apply {
 
 // iris.prebuiltNative=<dir>: skip CMake, package libiris_*.so from <dir>/arm64-v8a (no NDK needed)
 val prebuiltNative = (project.findProperty("iris.prebuiltNative") as String?)?.let { rootProject.file(it) }
+// Optional MobiInfer ARM64 runtime bundle (libmobiinfer + its isolated ggml/Hexagon DSOs).
+val mobiInferNative = (project.findProperty("iris.mobiInferNative") as String?)?.let { rootProject.file(it) }
 
 android {
     namespace = "com.iris.localai"
@@ -63,6 +65,10 @@ android {
         }
     } else {
         sourceSets["main"].jniLibs.srcDir(prebuiltNative)
+    }
+    mobiInferNative?.let {
+        require(it.isDirectory) { "iris.mobiInferNative does not exist: $it" }
+        sourceSets["main"].jniLibs.srcDir(it)
     }
 
     // lite (default): GGUF only — the small build.  full: adds Google LiteRT-LM 0.18 (+22 MB native).
@@ -129,13 +135,24 @@ android {
             // None go into the APK: the ones this phone needs are downloaded on demand from Maven
             // Central into app storage (GenieXRuntime, 设置 › 模型与后端), like the LiteRT NPU runtime.
             // No name overlaps ours (libiris_llama / libiris_mnn / liblitertlm_jni / sherpa).
-            excludes += setOf(
-                "**/libnpu_jni.so", "**/libgeniex*.so", "**/libllama.so", "**/libllama-common.so", "**/libmtmd.so",
-                "**/libggml*.so", "**/libomp.so", "**/libQnn*.so", "**/libhta_hexagon_runtime_*.so",
-                "**/libPlatformValidatorShared.so", "**/libcalculator.so", "**/libCalculator_skel.so",
-                // 2.4.0: stable-diffusion.cpp (≈64 MB) is downloaded with the FLUX.2 / Z-Image models (ImageCatalog.SD_LIB).
-                "**/libiris_sd.so",
-            )
+            excludes += buildSet {
+                addAll(listOf(
+                    "**/libnpu_jni.so", "**/libgeniex*.so", "**/libQnn*.so", "**/libhta_hexagon_runtime_*.so",
+                    "**/libPlatformValidatorShared.so", "**/libcalculator.so", "**/libCalculator_skel.so",
+                    // 2.4.0: stable-diffusion.cpp (≈64 MB) is downloaded with the FLUX.2 / Z-Image models (ImageCatalog.SD_LIB).
+                    "**/libiris_sd.so",
+                ))
+                // Keep the normal IRIDIS dependency exclusions unless the separately built,
+                // MobiInfer-pinned runtime bundle is explicitly supplied.
+                if (mobiInferNative == null) addAll(listOf(
+                    "**/libllama.so", "**/libllama-common.so", "**/libmtmd.so",
+                    "**/libggml*.so", "**/libomp.so",
+                ))
+            }
+            if (mobiInferNative != null) {
+                // Qualcomm DSP skels must remain unstripped; FastRPC loads them from nativeLibraryDir.
+                keepDebugSymbols += "**/libggml-htp-*.so"
+            }
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
