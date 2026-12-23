@@ -446,11 +446,17 @@ class ModelRepository(private val context: Context) {
             }
         }
         walk(rootId, "", 0)
-        // MobiInfer Qwen4 GSQ-RCO is a directory bundle, not a standalone GGUF:
-        // models/qwen4-les-hexagon.gguf + experts-htp-tiled/<layer files> + optional draft/mmproj.
+        // MobiInfer Qwen4 Q3_K Compact is a directory bundle, not a standalone GGUF.
+        // Require its manifest and all 40 numbered expert layers before copying the large package.
         val mobiTarget = entries.firstOrNull { it.rel == "models/qwen4-les-hexagon.gguf" }
-        val hasTiledExperts = entries.any { it.rel.startsWith("experts-htp-tiled/") }
-        if (mobiTarget != null && hasTiledExperts) {
+        val expertLayerPattern = Regex("""^experts-htp-tiled/layer_(\d{3})\.bin$""")
+        val expertLayerIndices = entries.mapNotNull { entry ->
+            expertLayerPattern.matchEntire(entry.rel)?.groupValues?.get(1)?.toIntOrNull()
+        }.toSet()
+        if (mobiTarget != null) {
+            if (!entries.any { it.rel == "experts-htp-tiled/manifest.json" } ||
+                expertLayerIndices != (0 until 40).toSet()
+            ) throw IOException("MobiInfer 模型包不完整：需要 manifest.json 和 layer_000.bin 至 layer_039.bin")
             if (ModelFormat.GGUF !in EngineFactory.supportedFormats) throw IOException("此版本不支持 GGUF 模型")
             val root = this@ModelRepository.modelsDir
             val folderName = sanitizeFileName(
@@ -500,9 +506,14 @@ class ModelRepository(private val context: Context) {
                 }
                 val copiedTarget = File(partDir, "models/qwen4-les-hexagon.gguf")
                 val copiedExperts = File(partDir, "experts-htp-tiled")
-                if (!copiedTarget.isFile || !copiedExperts.isDirectory ||
-                    copiedExperts.walkTopDown().none { it.isFile }
-                ) throw IOException("MobiInfer 模型包不完整：缺少主模型或 tiled experts")
+                val copiedManifest = File(copiedExperts, "manifest.json")
+                val copiedLayerIndices = copiedExperts.listFiles().orEmpty().mapNotNull { file ->
+                    Regex("""^layer_(\d{3})\.bin$""").matchEntire(file.name)
+                        ?.groupValues?.get(1)?.toIntOrNull()
+                }.toSet()
+                if (!copiedTarget.isFile || !copiedManifest.isFile ||
+                    copiedLayerIndices != (0 until 40).toSet()
+                ) throw IOException("MobiInfer 模型包不完整：需要 manifest.json 和 layer_000.bin 至 layer_039.bin")
                 if (!partDir.renameTo(targetDir)) throw IOException(I18n.s(R.string.data_04dd9d))
             } catch (t: Throwable) {
                 partDir.deleteRecursively()

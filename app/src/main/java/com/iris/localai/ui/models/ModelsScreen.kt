@@ -628,11 +628,21 @@ fun ModelsScreen(onBack: () -> Unit, settingsVm: SettingsViewModel? = null, onOp
                             )
                         }
                     } else {
-                        IrisButton(
-                            I18n.s(R.string.models_c60fdb), onClick = { picker.launch(arrayOf("*/*")) },
-                            enabled = !import.active, icon = Icons.Outlined.Add,
-                            modifier = Modifier.fillMaxWidth().tourTarget(TourId.IMPORT),
-                        )
+                        Row(
+                            Modifier.padding(top = IrisDimens.space8).tourTarget(TourId.IMPORT),
+                            horizontalArrangement = Arrangement.spacedBy(IrisDimens.space8),
+                        ) {
+                            IrisButton(
+                                I18n.s(R.string.models_c60fdb), onClick = { picker.launch(arrayOf("*/*")) },
+                                enabled = !import.active, style = IrisButtonStyle.Tonal, icon = Icons.Outlined.Add,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IrisButton(
+                                I18n.s(R.string.models_238420), onClick = { folderPicker.launch(null) },
+                                enabled = !import.active, style = IrisButtonStyle.Tonal, icon = IrisIcons.Folder,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     // 看懂模型（科普）
                     IrisButton(ModelGuide.TITLE + " · " + ModelGuide.ENTRY_HINT, onOpenGuide, style = IrisButtonStyle.Text, compact = true,

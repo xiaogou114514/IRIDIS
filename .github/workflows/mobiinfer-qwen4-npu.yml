@@ -81,6 +81,7 @@ jobs:
             }
           done
           echo "Verified all $(find prebuilt-mobiinfer/arm64-v8a -maxdepth 1 -name '*.so' | wc -l) MobiInfer libraries in $APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
 
       - name: Upload MobiInfer native runtime
         uses: actions/upload-artifact@v4
@@ -95,7 +96,7 @@ jobs:
       - name: Upload IRIDIS APK
         uses: actions/upload-artifact@v4
         with:
-          name: iridis-mobiinfer-qwen4-lite-release
+          name: iridis-mobiinfer-qwen4-lite-debug
           path: app/build/outputs/apk/lite/debug/*.apk
           if-no-files-found: error
           retention-days: 14

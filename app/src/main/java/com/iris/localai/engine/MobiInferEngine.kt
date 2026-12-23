@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
- * IRIDIS adapter for MobiInfer's Qwen4 GSQ-RCO tiled-expert runtime.
+ * IRIDIS adapter for MobiInfer's Qwen4 Q3_K Compact tiled-expert runtime.
  *
  * This is intentionally selected only for the official Qwen4 Hexagon package layout.
  * It never falls back to IRIDIS' unrelated llama.cpp HTP implementation.
@@ -83,7 +83,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         loaded = true
         onProgress(1f)
         ModelDetails(
-            description = "Qwen4-35B-A3B · GSQ-RCO Q3_K · MobiInfer",
+            description = "Qwen4-35B-A3B · Q3_K Compact · MobiInfer",
             parameterCount = 35_000_000_000L,
             contextLength = contextLength,
             trainContextLength = contextLength,
