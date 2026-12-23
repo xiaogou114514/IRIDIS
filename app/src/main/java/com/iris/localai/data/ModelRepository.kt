@@ -438,7 +438,7 @@ class ModelRepository(private val context: Context) {
                     val mime = c.getString(2).orEmpty()
                     val size = if (c.isNull(3)) -1L else c.getLong(3)
                     if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (depth < 4) walk(id, "$prefix$name/", depth + 1)
+                        if (depth < 8) walk(id, "$prefix$name/", depth + 1)
                     } else if (MnnModels.shouldCopy(name)) {
                         entries += Entry(prefix + name, id, size)
                     }
