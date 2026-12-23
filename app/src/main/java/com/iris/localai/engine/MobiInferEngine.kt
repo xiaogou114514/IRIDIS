@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 
 /**
  * IRIDIS adapter for MobiInfer's Qwen4 GSQ-RCO tiled-expert runtime.
@@ -31,7 +32,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         model: LocalModel,
         config: LoadConfig,
         onProgress: (Float) -> Unit,
-    ): ModelDetails {
+    ): ModelDetails = withContext(Dispatchers.IO) {
         val modelFile = File(model.path)
         require(modelFile.isFile) { "Qwen4 模型文件不存在：${modelFile.name}" }
         val packageRoot = modelFile.parentFile?.let { parent ->
@@ -65,8 +66,9 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         onProgress(0.88f)
 
         visionProjectorLoaded = false
+        val modelDirectory = modelFile.parentFile ?: error("模型文件没有父目录")
         val projector = config.mmprojPath?.let(::File)
-            ?: File(modelFile.parentFile, "mmproj-Qwen4-35B-A3B-Q8_0-pad4320.gguf").takeIf { it.isFile }
+            ?: File(modelDirectory, "mmproj-Qwen4-35B-A3B-Q8_0-pad4320.gguf").takeIf { it.isFile }
         if (projector != null && projector.isFile) {
             runtime.loadVisionProjector(projector).onSuccess {
                 visionProjectorLoaded = true
@@ -79,7 +81,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         }
         loaded = true
         onProgress(1f)
-        return ModelDetails(
+        ModelDetails(
             description = "Qwen4-35B-A3B · GSQ-RCO Q3_K · MobiInfer",
             parameterCount = 35_000_000_000L,
             contextLength = contextLength,
@@ -169,11 +171,11 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         runtime.cancel()
     }
 
-    override suspend fun resetContext() {
+    override suspend fun resetContext() = withContext(Dispatchers.IO) {
         if (loaded) runtime.resetContext()
     }
 
-    override suspend fun unload() {
+    override suspend fun unload() = withContext(Dispatchers.IO) {
         if (loaded) runtime.unloadModel()
         runtime.close()
         loaded = false
