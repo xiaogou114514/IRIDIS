@@ -231,6 +231,10 @@ class EngineManager(
         val cfg = cfg0.copy(contextLength = EngineCtx.effective(model.format, backend, cfg0.contextLength))
         // 3.3.6：外部模型不占本机内存
         if (model.format == ModelFormat.REMOTE) return MemoryPreflight.Verdict(MemoryPreflight.Level.OK, 0, 0, null) to false
+        // MobiInfer's tiled-expert package has a separate expert store and its own HTP-aware
+        // memory planner; the generic GGUF file-size estimator would double-count the bundle
+        // and could incorrectly shrink the requested context before native planning runs.
+        if (MobiInferEngine.matches(model)) return MemoryPreflight.Verdict(MemoryPreflight.Level.OK, 0, 0, null) to false
         // 3.4.5：Edge0 边用边从存储读专家，不整个进内存，按文件大小估会把 35B 算成 27 GB，也会误把上下文缩到 4096 以下
         if (model.format == ModelFormat.EDGE0) return MemoryPreflight.Verdict(MemoryPreflight.Level.OK, 0, 0, null) to false
         val mi = android.app.ActivityManager.MemoryInfo()
