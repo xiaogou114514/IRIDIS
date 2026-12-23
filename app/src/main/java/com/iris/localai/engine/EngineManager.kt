@@ -177,9 +177,10 @@ class EngineManager(
         cfg: EffectiveModelConfig = effective(model),
         backend: Backend? = null,
         options: List<BackendOption>? = null,
-    ): String = when (model.format) {
-        ModelFormat.QAIRT -> GenieX.ENGINE_GENIEX
-        ModelFormat.GGUF -> {
+    ): String = when {
+        MobiInferEngine.matches(model) -> MobiInferEngine.ENGINE_ID
+        model.format == ModelFormat.QAIRT -> GenieX.ENGINE_GENIEX
+        model.format == ModelFormat.GGUF -> {
             val opts = options ?: backendOptions(model)
             val b = backend ?: BackendCapabilities.preferred(cfg.backend, model.format, model.fileName, opts)
             GgufEngineRule.engineFor(
@@ -214,7 +215,7 @@ class EngineManager(
         model: LocalModel,
         cfg: EffectiveModelConfig = effective(model),
         forTier: ResourceTier = tier,
-    ): Backend = BackendCapabilities.preferred(cfg.backend, model.format, model.fileName, backendOptions(model))
+    ): Backend = if (MobiInferEngine.matches(model)) Backend.NPU else BackendCapabilities.preferred(cfg.backend, model.format, model.fileName, backendOptions(model))
 
     /** 2.2.14 / 2.5.0 Beta6: free RAM (ActivityManager.availMem) vs. model file + mmproj + context. Blocking (file sizes). */
     private fun memoryVerdict(model: LocalModel, cfg: EffectiveModelConfig, backend: Backend): MemoryPreflight.Verdict =
@@ -532,7 +533,9 @@ class EngineManager(
             // 3.2.5 vc340：MiniCPM5 LCO 直接 CPU / llama.cpp（不先试 GenieX / HTP / GPU）
             val lco = model.format == ModelFormat.GGUF && MoeLoad.lco(quant)
             if (lco) Log.i(LoadTelemetry.TAG, "MiniCPM5 LCO: CPU / llama.cpp only (setting ${cfg.backend})")
-            val preferred = if (cpuOnly || safeMode || lco) Backend.CPU
+            val mobiInferModel = MobiInferEngine.matches(model)
+            if (mobiInferModel && safeMode) throw EngineException("MobiInfer Qwen4 NPU 包在安全模式下不会自动启动；请确认设备稳定后手动重新加载。")
+            val preferred = if (mobiInferModel) Backend.NPU else if (cpuOnly || safeMode || lco) Backend.CPU
                 else preferredBackend(model, cfg, useTier).let { if (clHung && it == Backend.GPU) Backend.CPU else it }
             // free RAM vs. model + context; warn (never block) before a likely OOM crash.
             // file reads (mmproj lookup, GGUF header) run on IO, never on the main thread.
@@ -561,7 +564,7 @@ class EngineManager(
                 if (EngineCtx.warnOnLoad(v.level == MemoryPreflight.Level.SHORT, settings.current.warnPopups, memConfirmed)) v.message?.let { _notices.tryEmit(I18n.s(R.string.chat_b9fef6, model.displayName, it)) }
             }
             val crashed = crashMemory.crashed(model.id)
-            val chain = GgufQuant.chainFor(if (safeMode || lco) listOf(Backend.CPU) else BackendPlanner.chain(preferred, options, crashed), quant, moeCpu)
+            val chain = if (mobiInferModel) listOf(Backend.NPU) else GgufQuant.chainFor(if (safeMode || lco) listOf(Backend.CPU) else BackendPlanner.chain(preferred, options, crashed), quant, moeCpu)
             if (moeCpu && preferred == Backend.NPU && Backend.NPU !in chain) Log.i(LoadTelemetry.TAG, "moe_cpu: NPU skipped (CPU/HTP split)")
             val errors = StringBuilder()
             options.firstOrNull { it.backend == preferred && !it.available }?.let {
@@ -581,7 +584,7 @@ class EngineManager(
                 var details: ModelDetails? = null
                 // a GGUF on the NPU may get two tries — GenieX, then the built-in llama.cpp Hexagon runtime.
                 val env = environment()
-                val attempts = chain.flatMap { b ->
+                val attempts = if (mobiInferModel) listOf(Backend.NPU to MobiInferEngine.ENGINE_ID) else chain.flatMap { b ->
                     if (model.format == ModelFormat.GGUF && b == Backend.NPU)
                         GgufEngineRule.npuEngines(hasGeniex && env.geniexBlock == null, env.htpReady)
                             .ifEmpty { listOf(engineFor(model, cfg, b, options)) }.map { b to it }
