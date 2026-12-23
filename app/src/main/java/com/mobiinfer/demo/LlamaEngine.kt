@@ -21,6 +21,7 @@ class LlamaEngine(context: Context) {
     private val closed = AtomicBoolean(false)
     @Volatile private var initialized = false
     @Volatile private var loaded = false
+    @Volatile private var prepared = false
 
     companion object {
         private const val TAG = "IrisMobiInfer"
@@ -87,12 +88,18 @@ class LlamaEngine(context: Context) {
         check(load(modelPath.absolutePath, expertsDirectory.absolutePath, memoryBudgetMb, contextSize) == 0) {
             nativeError("Model load failed")
         }
-        check(prepare() == 0) { nativeError("Runtime preparation failed") }
         loaded = true
+        prepared = false
+    }
+
+    fun prepareRuntime(): Result<Unit> = runCatching {
+        check(loaded) { "Load the model before preparing runtime resources" }
+        check(prepare() == 0) { nativeError("Runtime preparation failed") }
+        prepared = true
     }
 
     fun loadVisionProjector(path: File, imageMaxSliceNums: Int = -1): Result<Unit> = runCatching {
-        check(loaded) { "Load the model before its vision projector" }
+        check(loaded && !prepared) { "Load the model before its vision projector and prepare it afterwards" }
         check(path.isFile) { "Vision projector does not exist: ${path.name}" }
         check(loadMmproj(path.absolutePath, imageMaxSliceNums) == 0) {
             nativeError("Vision projector load failed")
@@ -119,7 +126,7 @@ class LlamaEngine(context: Context) {
         maxTokens: Int,
         temperature: Float,
     ): Sequence<String> {
-        check(loaded) { "No MobiInfer model is loaded" }
+        check(prepared) { "MobiInfer model is not prepared" }
         require(roles.size == texts.size) { "History roles/texts length mismatch" }
         require(maxTokens > 0)
         fullReset()
@@ -141,7 +148,7 @@ class LlamaEngine(context: Context) {
 
     /** Synchronous native token stream. Call from a worker dispatcher, never the main thread. */
     fun generate(systemPrompt: String, userPrompt: String, maxTokens: Int): Sequence<String> {
-        check(loaded) { "No MobiInfer model is loaded" }
+        check(prepared) { "MobiInfer model is not prepared" }
         require(maxTokens > 0)
         check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
         check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
@@ -154,7 +161,7 @@ class LlamaEngine(context: Context) {
     }
 
     fun resetContext() {
-        check(loaded) { "No MobiInfer model is loaded" }
+        check(prepared) { "MobiInfer model is not prepared" }
         fullReset()
     }
 
@@ -167,6 +174,7 @@ class LlamaEngine(context: Context) {
         if (!initialized || !loaded) return
         runCatching { unload() }
         loaded = false
+        prepared = false
     }
 
     @Synchronized
@@ -177,6 +185,7 @@ class LlamaEngine(context: Context) {
             runCatching { shutdown() }
         }
         loaded = false
+        prepared = false
         initialized = false
     }
 
