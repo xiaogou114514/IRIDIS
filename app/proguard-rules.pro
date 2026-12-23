@@ -77,3 +77,7 @@
 -dontwarn com.gemalto.jp2.**
 -dontwarn org.bouncycastle.**
 -dontwarn com.tom_roush.**
+
+# ---- JNI contract with MobiInfer's existing llama_jni.cpp ----
+# Exported JNI symbols are named for this exact package/class; do not obfuscate it.
+-keep class com.mobiinfer.demo.LlamaEngine { *; }
