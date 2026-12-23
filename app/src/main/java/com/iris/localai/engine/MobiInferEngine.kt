@@ -96,18 +96,18 @@ class MobiInferEngine(context: Context) : InferenceEngine {
     }
 
     override fun generate(history: List<PromptMessage>, params: SamplingConfig): Flow<GenEvent> = flow {
-        check(loaded) { "Qwen4 NPU 模型尚未加载" }
-        val system = history.lastOrNull { it.role == PromptMessage.SYSTEM }?.content.orEmpty()
-        val turns = history.filter { it.role != PromptMessage.SYSTEM }
-        val current = turns.lastOrNull { it.role == PromptMessage.USER }
-            ?: throw EngineException("对话中没有用户消息")
-        val prior = turns.takeWhile { it !== current }
-            .filter { it.role == PromptMessage.USER || it.role == PromptMessage.ASSISTANT }
-        if ((prior.any { it.images.isNotEmpty() } || current.images.isNotEmpty()) && !visionProjectorLoaded) {
-            emit(GenEvent.Done(StopReason.ERROR, null, "此 Qwen4 模型包没有可用的 mmproj 视觉权重。"))
-            return@flow
-        }
         try {
+            check(loaded) { "Qwen4 NPU 模型尚未加载" }
+            val system = history.lastOrNull { it.role == PromptMessage.SYSTEM }?.content.orEmpty()
+            val turns = history.filter { it.role != PromptMessage.SYSTEM }
+            val current = turns.lastOrNull { it.role == PromptMessage.USER }
+                ?: throw EngineException("对话中没有用户消息")
+            val prior = turns.takeWhile { it !== current }
+                .filter { it.role == PromptMessage.USER || it.role == PromptMessage.ASSISTANT }
+            if ((prior.any { it.images.isNotEmpty() } || current.images.isNotEmpty()) && !visionProjectorLoaded) {
+                emit(GenEvent.Done(StopReason.ERROR, null, "此 Qwen4 模型包没有可用的 mmproj 视觉权重。"))
+                return@flow
+            }
             val historyImages = ArrayList<ByteArray>()
             val imageCounts = IntArray(prior.size)
             prior.forEachIndexed { index, message ->
