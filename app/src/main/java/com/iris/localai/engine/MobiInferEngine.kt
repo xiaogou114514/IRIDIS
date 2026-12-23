@@ -60,7 +60,7 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         onProgress(0.08f)
         // Match MobiInfer's default 10.2 GiB budget while reserving OS headroom from total RAM.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
-        val contextLength = config.contextLength.coerceIn(1024, 32768)
+        val contextLength = config.contextLength.coerceIn(1024, 131072)
         runtime.loadModel(modelFile, experts, memoryBudgetMb = effectiveMemoryBudgetMb(), contextSize = contextLength)
             .getOrElse { throw EngineException("Qwen4 NPU 模型加载失败：${it.message}", it) }
         onProgress(0.88f)
@@ -126,8 +126,15 @@ class MobiInferEngine(context: Context) : InferenceEngine {
                 maxTokens = params.maxNewTokens.coerceAtLeast(1),
                 temperature = params.temperature,
             )
-            for (piece in stream) if (piece.isNotEmpty()) emit(GenEvent.Piece(piece))
-            emit(GenEvent.Done(StopReason.END, null))
+            var generated = 0
+            for (piece in stream) {
+                if (piece.isNotEmpty()) {
+                    generated++
+                    emit(GenEvent.Piece(piece))
+                }
+            }
+            val stop = if (generated >= params.maxNewTokens.coerceAtLeast(1)) StopReason.MAX_TOKENS else StopReason.END
+            emit(GenEvent.Done(stop, null))
         } catch (cancelled: CancellationException) {
             runtime.cancel()
             throw cancelled
