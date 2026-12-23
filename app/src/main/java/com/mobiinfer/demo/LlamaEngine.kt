@@ -44,6 +44,8 @@ class LlamaEngine(context: Context) {
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
     private external fun load(modelPath: String, expertsPath: String?, memoryBudgetMb: Int, contextSize: Int): Int
+    private external fun loadMmproj(mmprojPath: String, imageMaxSliceNums: Int): Int
+    private external fun setSamplingTemperatureNative(temp: Float)
     private external fun prepare(): Int
     private external fun lastErrorNative(): String
     private external fun systemInfo(): String
@@ -85,6 +87,18 @@ class LlamaEngine(context: Context) {
         }
         check(prepare() == 0) { nativeError("Runtime preparation failed") }
         loaded = true
+    }
+
+    fun loadVisionProjector(path: File, imageMaxSliceNums: Int = -1): Result<Unit> = runCatching {
+        check(loaded) { "Load the model before its vision projector" }
+        check(path.isFile) { "Vision projector does not exist: ${path.name}" }
+        check(loadMmproj(path.absolutePath, imageMaxSliceNums) == 0) {
+            nativeError("Vision projector load failed")
+        }
+    }
+
+    fun setTemperature(value: Float) {
+        if (loaded && !closed.get()) setSamplingTemperatureNative(value.coerceIn(0f, 2f))
     }
 
     fun backend(): Pair<String, String> {
