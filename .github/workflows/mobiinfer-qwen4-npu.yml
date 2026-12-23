@@ -65,7 +65,7 @@ jobs:
         run: sh scripts/fetch-deps.sh
 
       - name: Run Lite unit tests
-        run: ./gradlew --no-daemon --stacktrace :app:testLiteDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace :app:testFullDebugUnitTest
 
       - name: Build installable IRIDIS Lite Debug APK with MobiInfer runtime
         run: |
