@@ -27,6 +27,10 @@ class DownloadPageV2217Test {
         assertEquals(28_936_224_386L, qwen4.sizeBytes)
         assertEquals(10_200_000_000L, RecommendedCatalog.runBytes(qwen4))
         assertTrue(qwen4.kind is RecommendedCatalog.Kind.Bundle)
+        assertEquals(
+            DownloadSources.MsRepo(RecommendedCatalog.QWEN4_Q3K_COMPACT_REPO),
+            DownloadSources.modelScopeFor(RecommendedCatalog.QWEN4_Q3K_COMPACT_REPO),
+        )
         // folded: 7 top chat models, expand shows all
         assertEquals(7, RecommendedCatalog.visible(Section.CHAT, false).map { it.name }.distinct().size) // 3.3.3：仍是 6 张卡
         assertEquals(48, RecommendedCatalog.visible(Section.CHAT, true).size) // 3.5.3: +南北阁 4.3; 3.3.3; vc344: Q3 → APEX; vc341: +MiniCPM5 Q4 / Q3; vc340: MiniCPM5×2 → LCO×1; 2.5.1: +2 REAP; 2.6.5: +Edge0; 3.2.5: +MiniCPM5×2
