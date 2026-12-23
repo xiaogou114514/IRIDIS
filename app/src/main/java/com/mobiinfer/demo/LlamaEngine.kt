@@ -53,6 +53,7 @@ class LlamaEngine(context: Context) {
     private external fun processSystemPrompt(systemPrompt: String): Int
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
     private external fun restoreHistory(roles: Array<String>, texts: Array<String>, imageCounts: IntArray, images: Array<ByteArray>): Int
+    private external fun prefillImage(imageData: ByteArray, imageSize: Int): Int
     private external fun generateNextToken(): String?
     private external fun nativeCancelGeneration()
     private external fun fullReset()
@@ -122,19 +123,26 @@ class LlamaEngine(context: Context) {
         systemPrompt: String,
         roles: Array<String>,
         texts: Array<String>,
+        historyImageCounts: IntArray,
+        historyImages: Array<ByteArray>,
         userPrompt: String,
+        currentImages: Array<ByteArray>,
         maxTokens: Int,
         temperature: Float,
     ): Sequence<String> {
         check(prepared) { "MobiInfer model is not prepared" }
-        require(roles.size == texts.size) { "History roles/texts length mismatch" }
+        require(roles.size == texts.size && roles.size == historyImageCounts.size) { "History arrays length mismatch" }
+        require(historyImageCounts.sum() == historyImages.size) { "History image count mismatch" }
         require(maxTokens > 0)
         fullReset()
         check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
         if (roles.isNotEmpty()) {
-            check(restoreHistory(roles, texts, IntArray(roles.size), emptyArray()) == 0) {
+            check(restoreHistory(roles, texts, historyImageCounts, historyImages) == 0) {
                 nativeError("Conversation history restore failed")
             }
+        }
+        for (image in currentImages) {
+            check(prefillImage(image, image.size) == 0) { nativeError("Image prefill failed") }
         }
         setSamplingTemperatureNative(temperature.coerceIn(0f, 2f))
         check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
