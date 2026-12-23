@@ -609,12 +609,12 @@ fun ModelsScreen(onBack: () -> Unit, settingsVm: SettingsViewModel? = null, onOp
             // 资源档位 removed from this page; the composer's speed chip sets the same value.
             item(key = "import", contentType = "import") {
                 Column(Modifier.padding(horizontal = IrisDimens.groupGutter, vertical = IrisDimens.space8)) {
-                    // 下载模型 is the main way in (big button); importing a file / folder sits below.
+                    // 下载入口必须对所有支持的构建变体可见；Lite 不含 MNN 后端，但仍支持 GGUF 在线下载。
+                    IrisButton(
+                        DownloadText.TITLE, onClick = onOpenDownload,
+                        icon = Icons.Outlined.CloudDownload, modifier = Modifier.fillMaxWidth().tourTarget(TourId.DOWNLOAD),
+                    )
                     if (vm.mnnSupported) {
-                        IrisButton(
-                            DownloadText.TITLE, onClick = onOpenDownload,
-                            icon = Icons.Outlined.CloudDownload, modifier = Modifier.fillMaxWidth().tourTarget(TourId.DOWNLOAD),
-                        )
                         Row(Modifier.padding(top = IrisDimens.space8).tourTarget(TourId.IMPORT), horizontalArrangement = Arrangement.spacedBy(IrisDimens.space8)) {
                             IrisButton(
                                 I18n.s(R.string.models_c60fdb), onClick = { picker.launch(arrayOf("*/*")) },
