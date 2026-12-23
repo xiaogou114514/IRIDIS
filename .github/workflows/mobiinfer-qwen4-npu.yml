@@ -25,6 +25,9 @@ jobs:
     steps:
       - name: Install build utilities
         run: |
+          # The Snapdragon toolchain image omits the man-page directories expected by
+          # OpenJDK's dpkg post-install script; create them before installing the JDK.
+          mkdir -p /usr/share/man/man1 /usr/share/man/man5 /usr/share/man/man7
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
             openjdk-17-jdk git curl unzip zip python3 ninja-build cmake build-essential patchelf
