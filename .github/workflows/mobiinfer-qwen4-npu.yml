@@ -64,11 +64,11 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-          NDKV=$("$SDKMANAGER" --sdk_root="$ANDROID_HOME" --list 2>/dev/null | grep -o 'ndk;30\\.[0-9.]*' | sort -V | tail -1)
-          test -n "$NDKV"
+          # Pin the NDK expected by the IRIDIS Android Gradle project.
+          NDKV="ndk;27.2.12479018"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" "platforms;android-36" "build-tools;35.0.0" \
-            "ndk;27.2.12479018" "$NDKV"
+            "$NDKV"
           echo "sdk.dir=$ANDROID_HOME" >> local.properties
           echo "ndk.path=$ANDROID_HOME/ndk/${NDKV#ndk;}" >> local.properties
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
