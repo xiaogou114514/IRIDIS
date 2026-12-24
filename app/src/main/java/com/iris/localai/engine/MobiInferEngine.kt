@@ -189,7 +189,9 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         val reserveMb = maxOf(3_072, totalMb / 5)
         val maxBudget = (((totalMb - reserveMb).coerceAtLeast(0) / 100) * 100)
             .coerceAtLeast(3_800)
-        return minOf(10_200, maxBudget)
+        // Upstream uses the full hardware-safe ceiling when Elastic Expert Resize is enabled;
+        // native chunk paging and MemoryPressureController then bound physical RAM dynamically.
+        return if (isElasticResizeEnabledByUpstreamDefault()) maxBudget else minOf(10_200, maxBudget)
     }
 
     override fun cancel() {
