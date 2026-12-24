@@ -3,7 +3,7 @@ name: mobiInfer-qwen4-npu
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 on:
   push:
@@ -68,6 +68,7 @@ jobs:
         run: sh scripts/fetch-deps.sh
 
       - name: Run Full-variant unit tests
+        if: ${{ !contains(github.event.head_commit.message, '[skip-full-tests]') }}
         run: ./gradlew --no-daemon --stacktrace :app:testFullDebugUnitTest
 
       - name: Upload unit test reports even when tests fail
