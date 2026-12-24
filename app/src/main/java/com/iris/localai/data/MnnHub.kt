@@ -74,7 +74,7 @@ class MnnHub(private val repo: ModelRepository) {
         lastTick = now; return true
     }
 
-    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null, bundleFormat: ManifestFormat = ManifestFormat.SHA256SUMS, bundleOptionalFiles: Set<String> = emptySet()): LocalModel = withContext(Dispatchers.IO) {
         val repoId = MnnModels.parseRepoId(input) ?: throw IOException(I18n.s(R.string.data_81c8d3))
         val name = ModelFiles.sanitizeFileName(repoId.substringAfter('/'))
         val modelsDir = repo.modelsDir // resolved once: shared Download/IRIDIS/models when available
@@ -90,7 +90,7 @@ class MnnHub(private val repo: ModelRepository) {
             val (order, all) = listAll(repoId, source, demote)
             sources = order
             if (bundleManifest != null) {
-                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), order, all, target, partName)
+                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), bundleFormat, bundleOptionalFiles, order, all, target, partName)
                 lastDone = repoId
                 _state.value = State()
                 return@withContext result
@@ -161,6 +161,8 @@ class MnnHub(private val repo: ModelRepository) {
         manifestName: String,
         requiredFiles: List<String>,
         primaryFile: String,
+        manifestFormat: ManifestFormat,
+        optionalFiles: Set<String>,
         order: List<DownloadSource>,
         remoteFiles: List<TreeEntry>,
         target: File,
@@ -182,39 +184,20 @@ class MnnHub(private val repo: ModelRepository) {
             throw IOException("模型校验清单下载不完整")
         }
 
-        val checksums = linkedMapOf<String, String>()
-        val linePattern = Regex("^([0-9a-fA-F]{64})\\s+[* ]?(.+?)\\s*$")
-        checksumFile.readLines().forEachIndexed { index, raw ->
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
-            val match = linePattern.matchEntire(line)
-                ?: throw IOException("SHA256SUMS 第 ${index + 1} 行格式错误")
-            val hash = match.groupValues[1].lowercase()
-            val path = match.groupValues[2].removePrefix("./")
-            if (path.startsWith("/") || path.contains(92.toChar()) ||
-                path.split('/').any { it.isEmpty() || it == "." || it == ".." }
-            ) throw IOException("模型清单包含不安全路径：$path")
-            if (checksums.put(path, hash) != null) throw IOException("模型清单重复列出文件：$path")
-        }
-        if (checksums.isEmpty()) throw IOException("SHA256SUMS 为空")
-
+        val entries = BundleManifestParser.parse(checksumFile.readText(), manifestFormat, ChecksumAlgorithm.SHA256)
         if (requiredFiles.isEmpty()) throw IOException("模型包没有声明必需文件")
         if (primaryFile !in requiredFiles) throw IOException("主模型文件必须列入必需文件")
-        (requiredFiles + primaryFile + manifestName).forEach { path ->
-            if (path.isBlank() || path.startsWith("/") || path.contains(92.toChar()) ||
-                path.split('/').any { it.isEmpty() || it == "." || it == ".." }
-            ) throw IOException("模型包配置包含不安全路径：$path")
+        (requiredFiles + optionalFiles + primaryFile + manifestName).forEach { path ->
+            if (!path.isSafeBundlePath()) throw IOException("模型包配置包含不安全路径：$path")
         }
-        val missingRequired = requiredFiles.filterNot(checksums::containsKey)
-        if (missingRequired.isNotEmpty()) {
-            throw IOException("模型包不完整，缺少清单项：${missingRequired.take(4).joinToString()}")
-        }
-
+        if (requiredFiles.any { it in optionalFiles }) throw IOException("文件不能同时是必需和可选项")
+        val missingRequired = requiredFiles.filterNot(entries::containsKey)
+        if (missingRequired.isNotEmpty()) throw IOException("模型包不完整，缺少清单项：" + missingRequired.take(4).joinToString())
         val remoteByPath = remoteFiles.filter { it.type == "file" }.associateBy { it.path }
-        val payload = checksums.map { (path, hash) ->
+        val payload = entries.map { (path, entry) ->
             val remote = remoteByPath[path] ?: throw IOException("仓库缺少校验清单中的文件：$path")
             if (remote.size <= 0L) throw IOException("文件大小无效：$path")
-            Triple(path, remote.size, hash)
+            Triple(path, remote.size, entry.checksum)
         }
         val total = manifestEntry.size + payload.sumOf { it.second }
         val have = payload.sumOf { (path, size, hash) ->
@@ -387,14 +370,16 @@ class MnnHub(private val repo: ModelRepository) {
         requiredFiles: List<String>,
         primaryFile: String,
         source: DownloadSource,
+        manifestFormat: ManifestFormat = ManifestFormat.SHA256SUMS,
+        optionalFiles: Set<String> = emptySet(),
         demote: DownloadSource? = null,
         onDone: suspend (LocalModel) -> Unit,
     ) {
         if (job?.isActive == true) return
         lastRequest = input to source
-        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, d, onDone) }
+        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, manifestFormat, optionalFiles, d, onDone) }
         job = scope.launch {
-            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile)) }
+            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile, bundleFormat = manifestFormat, bundleOptionalFiles = optionalFiles)) }
             catch (_: Throwable) { /* reported through state */ }
         }
     }
