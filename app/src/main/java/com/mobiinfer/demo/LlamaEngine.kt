@@ -43,6 +43,8 @@ class LlamaEngine(context: Context) {
 
     private external fun nativeSetCacheDir(cacheDir: String)
     private external fun setImageTokenLimitsNative(minTokens: Int, maxTokens: Int)
+    // Exported by the bundled upstream v0.5.11 libmobiinfer.so. Must be set before load().
+    private external fun setElasticResizeEnabledNative(enabled: Boolean)
     private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
@@ -76,6 +78,14 @@ class LlamaEngine(context: Context) {
         init(nativeDir, allowHtp, probe.absolutePath)
         initialized = true
         Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}")
+    }
+
+    /** Match upstream MobiInfer's pre-load elastic expert allocation switch. */
+    fun configureElasticResize(enabled: Boolean): Result<Unit> = runCatching {
+        check(initialized) { "Initialize the MobiInfer runtime before configuring elastic resize" }
+        check(!loaded) { "Elastic resize must be configured before model loading" }
+        setElasticResizeEnabledNative(enabled)
+        Log.i(TAG, "Elastic expert resize configured: enabled=$enabled")
     }
 
     @Synchronized
