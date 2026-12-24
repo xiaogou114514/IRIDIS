@@ -20,7 +20,6 @@ import com.iris.localai.engine.resources.ResourceTier
 import com.iris.localai.engine.StopReason
 import com.iris.localai.engine.resources.TierProfiles
 import com.iris.localai.engine.resources.TierReloadPolicy
-import com.iris.localai.engine.mnn.MnnThreadArg
 import com.iris.localai.ui.settings.SettingsText
 import com.iris.localai.util.thinking.ApiThinkOnly
 import com.iris.localai.util.thinking.StreamingThinkSplitter

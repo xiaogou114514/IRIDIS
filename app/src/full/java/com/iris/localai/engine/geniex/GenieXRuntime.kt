@@ -228,11 +228,7 @@ class GenieXRuntime private constructor(context: Context) : GenieXSupport {
         @Volatile private var loadedFrom: String? = null
         @Volatile private var qnnLoaded = false
 
-        /** FastRPC splits ADSP_LIBRARY_PATH on ';'. Ours first, keep what was there. */
-        fun adspPath(ours: String, existing: String?): String {
-            val rest = existing.orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() && it != ours }
-            return (listOf(ours) + rest).joinToString(";")
-        }
+        fun adspPath(ours: String, existing: String?): String = GenieX.adspPath(ours, existing)
 
         @Volatile private var instance: GenieXRuntime? = null
         fun get(context: Context): GenieXRuntime =

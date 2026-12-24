@@ -48,6 +48,12 @@ object GenieX {
     const val RUNTIME_LLAMA_CPP = "llama_cpp"
     const val RUNTIME_QAIRT = "qairt"
 
+    /** FastRPC splits ADSP_LIBRARY_PATH on ';'. Put our runtime first and retain other entries. */
+    fun adspPath(ours: String, existing: String?): String {
+        val rest = existing.orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() && it != ours }
+        return (listOf(ours) + rest).joinToString(";")
+    }
+
     /** Shown when the runtime is not installed. */
     val NEED_RUNTIME: String get() = I18n.s(R.string.engine_51a58e)
     val NOT_IN_BUILD: String get() = I18n.s(R.string.engine_f09b89)

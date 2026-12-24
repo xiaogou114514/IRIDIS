@@ -1,6 +1,7 @@
 package com.iris.localai.engine.mnn
 
 import com.iris.localai.engine.Backend
+import com.iris.localai.engine.MnnThreadArg
 import com.iris.localai.engine.resources.LiveApply
 import com.iris.localai.engine.resources.LiveChange
 import com.iris.localai.engine.resources.LiveResourcePolicy
@@ -34,22 +35,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.Executors
-
-/**
- * what goes into MNN's `thread_num`. On the CPU it is the worker count; on OpenCL MNN reads it
- * as GPU mode bits (llm.cpp:211-215 ORs 64|512; OpenCLBackend.cpp:1659-1683 decodes the tuning
- * level), so it must be a fixed mode, never the tier's thread count. Unit-tested in V178Test.
- */
-object MnnThreadArg {
-    /** MNN_GPU_TUNING_WIDE (MNNForwardType.h) — with llm.cpp's BUFFER bit = the documented 68. */
-    const val OPENCL_MODE_WIDE = 4
-    fun forBackend(useGpu: Boolean, threads: Int): Int = if (useGpu) OPENCL_MODE_WIDE else threads.coerceIn(1, 8)
-    /** Tuning level MNN derives from a thread_num on OpenCL (for logs/tests): the single bit set, or null if 0 / several. */
-    fun openClTuning(threadNum: Int): String? {
-        val bits = listOf(1 to "NONE", 2 to "HEAVY", 4 to "WIDE", 8 to "NORMAL", 16 to "FAST").filter { threadNum and it.first != 0 }
-        return bits.singleOrNull()?.second
-    }
-}
 
 /**
  * MNN-LLM models (taobao-mnn folders: config.json + llm.mnn + llm.mnn.weight + tokenizer.txt).

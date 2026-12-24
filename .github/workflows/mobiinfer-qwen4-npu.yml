@@ -108,11 +108,58 @@ jobs:
       - name: Fetch pinned IRIDIS dependencies
         run: sh scripts/fetch-deps.sh
 
-      - name: Run Lite and Full unit-test suites without skips
-        run: |
-          ./gradlew --continue --stacktrace \
-            :app:testLiteDebugUnitTest \
-            :app:testFullDebugUnitTest
+      - name: Prepare test checkpoint directory
+        run: mkdir -p .ci-cache
+
+      # Flavour stages are independently checkpointed. A marker is created only after
+      # the corresponding complete test task passes, and its key fingerprints all inputs.
+      - name: Restore Lite unit-test checkpoint
+        id: restore-lite-tests
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-cache/lite-unit-tests.ok
+          key: iridis-lite-tests-v1-${{ hashFiles('app/src/main/**', 'app/src/lite/**', 'app/src/test/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/**', 'gradle.properties', 'scripts/fetch-deps.sh') }}
+
+      - name: Run Lite unit-test suite
+        id: run-lite-tests
+        if: steps.restore-lite-tests.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: ./gradlew --stacktrace :app:testLiteDebugUnitTest
+
+      - name: Mark Lite unit-test checkpoint
+        if: steps.restore-lite-tests.outputs.cache-hit != 'true' && steps.run-lite-tests.outcome == 'success'
+        run: printf '%s\\n' 'passed' > .ci-cache/lite-unit-tests.ok
+
+      - name: Save passed Lite unit-test checkpoint
+        if: steps.restore-lite-tests.outputs.cache-hit != 'true' && steps.run-lite-tests.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/lite-unit-tests.ok
+          key: iridis-lite-tests-v1-${{ hashFiles('app/src/main/**', 'app/src/lite/**', 'app/src/test/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/**', 'gradle.properties', 'scripts/fetch-deps.sh') }}
+
+      - name: Restore Full unit-test checkpoint
+        id: restore-full-tests
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-cache/full-unit-tests.ok
+          key: iridis-full-tests-v1-${{ hashFiles('app/src/main/**', 'app/src/full/**', 'app/src/test/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/**', 'gradle.properties', 'scripts/fetch-deps.sh') }}
+
+      - name: Run Full unit-test suite
+        id: run-full-tests
+        if: steps.restore-full-tests.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: ./gradlew --stacktrace :app:testFullDebugUnitTest
+
+      - name: Mark Full unit-test checkpoint
+        if: steps.restore-full-tests.outputs.cache-hit != 'true' && steps.run-full-tests.outcome == 'success'
+        run: printf '%s\\n' 'passed' > .ci-cache/full-unit-tests.ok
+
+      - name: Save passed Full unit-test checkpoint
+        if: steps.restore-full-tests.outputs.cache-hit != 'true' && steps.run-full-tests.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache/full-unit-tests.ok
+          key: iridis-full-tests-v1-${{ hashFiles('app/src/main/**', 'app/src/full/**', 'app/src/test/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle/**', 'gradle.properties', 'scripts/fetch-deps.sh') }}
 
       - name: Upload unit-test reports
         if: always()
@@ -126,6 +173,23 @@ jobs:
             app/build/test-results/testFullDebugUnitTest/**
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Require both unit-test stages to pass
+        if: always()
+        env:
+          LITE_CACHE_HIT: ${{ steps.restore-lite-tests.outputs.cache-hit }}
+          LITE_OUTCOME: ${{ steps.run-lite-tests.outcome }}
+          FULL_CACHE_HIT: ${{ steps.restore-full-tests.outputs.cache-hit }}
+          FULL_OUTCOME: ${{ steps.run-full-tests.outcome }}
+        run: |
+          if [[ "$LITE_CACHE_HIT" != "true" && "$LITE_OUTCOME" != "success" ]]; then
+            echo "Lite unit-test stage failed; refusing to build APKs."
+            exit 1
+          fi
+          if [[ "$FULL_CACHE_HIT" != "true" && "$FULL_OUTCOME" != "success" ]]; then
+            echo "Full unit-test stage failed; refusing to build APKs."
+            exit 1
+          fi
 
       - name: Build Lite and Full Debug APKs
         run: |

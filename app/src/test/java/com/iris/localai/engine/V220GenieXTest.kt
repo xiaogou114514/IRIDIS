@@ -17,7 +17,6 @@ import com.iris.localai.engine.StopReason
 import com.iris.localai.engine.geniex.GenieX
 import com.iris.localai.engine.geniex.GenieXLibs
 import com.iris.localai.engine.geniex.GenieXRules
-import com.iris.localai.engine.geniex.GenieXRuntime
 import com.iris.localai.engine.geniex.GenieXSampling
 import com.iris.localai.engine.geniex.GenieXTurns
 import com.iris.localai.engine.geniex.GenieXVision
@@ -198,7 +197,7 @@ class V220GenieXTest {
     }
 
     @Test fun adspPathPutsOursFirstWithSemicolons() {
-        assertEquals("/a", GenieXRuntime.adspPath("/a", null))
+        assertEquals("/a", GenieX.adspPath("/a", null))
         assertEquals("/a;/vendor/dsp", GenieXRuntime.adspPath("/a", "/vendor/dsp"))
         assertEquals("/a;/b", GenieXRuntime.adspPath("/a", "/b;/a;"))
     }
