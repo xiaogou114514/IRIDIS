@@ -24,9 +24,9 @@ import kotlinx.coroutines.withContext
 class MobiInferEngine(context: Context) : InferenceEngine {
     private val appContext = context.applicationContext
     private val appManager = appContext.getSystemService(ActivityManager::class.java)
-    private val runtime = MobiInferRuntime(appContext)
-    // Mirror upstream MobiInfer: all stateful JNI operations share one serial dispatcher.
+    // The adapter and upstream pressure controller must serialize every JNI call on one dispatcher.
     private val nativeDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val runtime = MobiInferRuntime(appContext, nativeDispatcher)
     @Volatile private var loaded = false
     @Volatile private var visionProjectorLoaded = false
 
