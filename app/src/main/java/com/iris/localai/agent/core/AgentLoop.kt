@@ -98,14 +98,14 @@ object AgentPrompt {
         append('\n')
 
         append("# Tool calls\n")
-        append("Call a tool with ONLY this, then stop and wait:\n")
+        append("Call one tool, then wait:\n")
         // 3.7.1：示例用真实工具名和真实参数（实测 2B 会照抄「工具名 / 参数」占位，照抄真实调用至少能跑）
         val ex = example(tools)
         append(callBlock(ex.first, ex.second, style)).append('\n')
-        append("- One call per reply, valid JSON. Results come in <tool_response>; never write one.\n")
-        append("- Only the names below; asked about tools, reply in words.\n")
+        append("- One call per reply; valid JSON. Never write <tool_response>.\n")
+        append("- Use only listed names; answer tool questions in words.\n")
         // 3.7.1 第二包（RJ 12-17 22:24：只说「你好」也去读工作区文件）：示例旁边放一条不调用的反例
-        append("- No tool needed: just answer, e.g. 你好 → 你好！有什么可以帮你？\n\n")
+        append("- No tool needed for greetings or general questions.\n\n")
 
         if (tools.isNotEmpty()) {
             // grouped, one shared hint per group. Group order and tool order are fixed
@@ -129,13 +129,13 @@ object AgentPrompt {
                 plain.sortedBy { it.group.ordinal }.forEach { append(it.promptLine).append('\n') }
             }
             if (folded.isNotEmpty()) {
-                append("## More (call activate(group) first)\n")
+                append("## More (activate first)\n")
                 folded.groupBy { it.group }.toSortedMap(compareBy { it.ordinal }).forEach { (g, ts) ->
                     append("- ").append(ActivateTool.key(g)).append(": ").append(ts.joinToString(", ") { it.name }).append('\n')
                 }
             }
             if (skills.isNotEmpty() && tools.any { it.name == SkillTool.name }) {
-                append("\n# Skills (load with skill(name) when the task matches)\n")
+                append("\n# Skills (load with skill(name))\n")
                 skills.take(MAX_SKILLS_LISTED).forEach { append("- ").append(it.name).append(": ").append(it.description.take(SKILL_DESC_MAX)).append('\n') }
             }
         } else {
@@ -201,8 +201,8 @@ object AgentPrompt {
         return "Today: ${now.toLocalDate()} $day, ${now.zone.id} (UTC$off)"
     }
 
-    const val MAX_SKILLS_LISTED = 12
-    const val SKILL_DESC_MAX = 100
+    const val MAX_SKILLS_LISTED = 8
+    const val SKILL_DESC_MAX = 36
     /** how phone / schedule take a time (stated once in the tools header). */
     const val TIME_FORMAT = "\"[yyyy-MM-dd ]HH:mm\""
     private val TOOL_ORDER: List<String> by lazy { (AgentTools.all + AgentTools.onDemand).map { it.name } }

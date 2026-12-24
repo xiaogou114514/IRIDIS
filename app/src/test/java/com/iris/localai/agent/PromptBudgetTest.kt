@@ -69,7 +69,7 @@ class PromptBudgetTest {
         assertEquals(listOf(ReadTool), tools)
         val p = AgentPrompt.build(tools)
         assertTrue(p.contains("read("))
-        AgentTools.all.filter { it != ReadFileTool }.forEach { assertFalse(it.name, p.contains(it.name + "(")) }
+        AgentTools.all.filter { it != ReadFileTool && it != ReadTool }.forEach { assertFalse(it.name, p.contains(it.name + "(")) }
         assertTrue("~${t(p)}", t(p) <= 250)
     }
 
