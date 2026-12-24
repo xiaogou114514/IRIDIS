@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import android.util.Log
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -227,7 +228,7 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
                         if (piece.isNotEmpty()) yield(piece)
                     }
                 } finally {
-                    pressureController.onInferenceFinished()
+                    finishInferenceAsync()
                 }
             }
         } catch (t: Throwable) {
@@ -291,6 +292,10 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
 
     fun updateElasticCoResidency(coResident: Boolean) =
         pressureController.updateElasticCoResidency(coResident)
+
+    private fun finishInferenceAsync() {
+        nativeScope.launch { pressureController.onInferenceFinished() }
+    }
 
     private fun nativeError(fallback: String): String =
         runCatching { lastErrorNative().takeIf { it.isNotBlank() } ?: fallback }
