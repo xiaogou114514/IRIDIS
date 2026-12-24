@@ -151,6 +151,7 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         setImageTokenLimitsNative(64, 1024)
         require(memoryBudgetMb > 0) { "Memory budget must be positive" }
         require(contextSize >= 512) { "Context length must be at least 512" }
+        loadedContextSize = contextSize
         check(load(modelPath.absolutePath, expertsDirectory.absolutePath, memoryBudgetMb, contextSize) == 0) {
             nativeError("Model load failed")
         }
@@ -162,6 +163,11 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         check(loaded) { "Load the model before preparing runtime resources" }
         check(prepare() == 0) { nativeError("Runtime preparation failed") }
         prepared = true
+        val stats = runCatching { nativeMoeStats() }.getOrNull()
+        loadedKvPaged = MemoryPressureController.parseKvPagedActiveFromStats(stats, false)
+        loadedContextSize = MemoryPressureController.parseContextSizeFromStats(stats, loadedContextSize)
+        pressureController.attach()
+        Log.i(TAG, "MobiInfer pressure controller attached: elastic=$elasticResizeEnabled, kvPaged=$loadedKvPaged, ctx=$loadedContextSize")
     }
 
     fun loadVisionProjector(path: File, imageMaxSliceNums: Int = -1): Result<Unit> = runCatching {
@@ -200,24 +206,34 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         require(roles.size == texts.size && roles.size == historyImageCounts.size) { "History arrays length mismatch" }
         require(historyImageCounts.sum() == historyImages.size) { "History image count mismatch" }
         require(maxTokens > 0)
-        fullReset()
-        check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
-        if (roles.isNotEmpty()) {
-            check(restoreHistory(roles, texts, historyImageCounts, historyImages) == 0) {
-                nativeError("Conversation history restore failed")
+        pressureController.onInferenceStarted()
+        try {
+            fullReset()
+            check(processSystemPrompt(systemPrompt) == 0) { nativeError("System prompt processing failed") }
+            if (roles.isNotEmpty()) {
+                check(restoreHistory(roles, texts, historyImageCounts, historyImages) == 0) {
+                    nativeError("Conversation history restore failed")
+                }
             }
-        }
-        for (image in currentImages) {
-            check(prefillImage(image, image.size) == 0) { nativeError("Image prefill failed") }
-        }
-        setEnableThinkingNative(enableThinking)
-        setSamplingTemperatureNative(temperature.coerceIn(0f, 2f))
-        check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
-        return sequence {
-            repeat(maxTokens) {
-                val piece = generateNextToken() ?: return@sequence
-                if (piece.isNotEmpty()) yield(piece)
+            for (image in currentImages) {
+                check(prefillImage(image, image.size) == 0) { nativeError("Image prefill failed") }
             }
+            setEnableThinkingNative(enableThinking)
+            setSamplingTemperatureNative(temperature.coerceIn(0f, 2f))
+            check(processUserPrompt(userPrompt, maxTokens) == 0) { nativeError("User prompt processing failed") }
+            return sequence {
+                try {
+                    repeat(maxTokens) {
+                        val piece = generateNextToken() ?: return@sequence
+                        if (piece.isNotEmpty()) yield(piece)
+                    }
+                } finally {
+                    pressureController.onInferenceFinished()
+                }
+            }
+        } catch (t: Throwable) {
+            pressureController.onInferenceFinished()
+            throw t
         }
     }
 
@@ -247,22 +263,35 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     @Synchronized
     fun unloadModel() {
         if (!initialized || !loaded) return
+        pressureController.detach()
         runCatching { unload() }
         loaded = false
         prepared = false
+        loadedContextSize = 0
+        loadedKvPaged = false
     }
 
     @Synchronized
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         if (initialized) {
+            pressureController.shutdown()
             runCatching { if (loaded) unload() }
             runCatching { shutdown() }
         }
+        nativeScope.cancel()
         loaded = false
         prepared = false
         initialized = false
     }
+
+    override fun onPressureRequested(request: MoePressureRequest) =
+        pressureController.onPressureRequested(request)
+
+    fun onForeground() = pressureController.onForeground()
+
+    fun updateElasticCoResidency(coResident: Boolean) =
+        pressureController.updateElasticCoResidency(coResident)
 
     private fun nativeError(fallback: String): String =
         runCatching { lastErrorNative().takeIf { it.isNotBlank() } ?: fallback }
