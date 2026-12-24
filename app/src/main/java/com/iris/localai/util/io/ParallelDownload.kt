@@ -67,7 +67,7 @@ object ParallelDownload {
         try {
             val code = probe.responseCode
             if (code == HttpURLConnection.HTTP_NOT_FOUND) throw DownloadSources.NotFound(I18n.s(R.string.util_89463f))
-            if (code == 401 || code == 403) throw DownloadSources.NotFound(I18n.s(R.string.util_795bfa, code))
+            if (code == 401 || code == 403) throw DownloadSources.AccessDenied(I18n.s(R.string.util_795bfa, code))
             ranged = code == HttpURLConnection.HTTP_PARTIAL
             if (ranged) {
                 val total = HttpDownload.remoteTotal(probe.getHeaderField("Content-Range"), -1L, true, 0)

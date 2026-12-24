@@ -55,7 +55,7 @@ object HttpDownload {
             val code = conn.responseCode
             val resumed = code == HttpURLConnection.HTTP_PARTIAL
             if (code == HttpURLConnection.HTTP_NOT_FOUND) throw DownloadSources.NotFound(I18n.s(R.string.util_89463f))
-            if (code == 401 || code == 403) throw DownloadSources.NotFound(I18n.s(R.string.util_795bfa, code))
+            if (code == 401 || code == 403) throw DownloadSources.AccessDenied(I18n.s(R.string.util_795bfa, code))
             if (code != HttpURLConnection.HTTP_OK && !resumed) throw IOException(I18n.s(R.string.util_19cb06, code, url))
             if (range != null && !resumed) throw IOException(I18n.s(R.string.util_7f9f79, url))
             // a source holding another version of the file is skipped before anything is written.

@@ -347,7 +347,7 @@ object DownloadSources {
                     throw e
                 } catch (e: IOException) {
                     last = e
-                    if (e is SizeMismatch || e is NotFound) break // another try on this source cannot help
+                    if (e is SizeMismatch || e is NotFound || e is AccessDenied) break // another try on this source cannot help
                     total++
                     stuck = if (part.length() > before) 0 else stuck + 1
                     if (stuck >= attemptsPerSource || total >= maxAttemptsPerSource) break
@@ -370,7 +370,7 @@ object DownloadSources {
 
     /** Thrown when a source serves a different-sized file (another version): skip it, keep nothing from it. */
     class SizeMismatch(msg: String) : IOException(msg)
-    class NotFound(msg: String) : IOException(msg)
+    class NotFound(msg: String) : IOException(msg)\n    /** HTTP 401/403: authentication or repository approval is required; never report this as a missing file. */\n    class AccessDenied(msg: String) : IOException(msg)
 
     /** For 自动: candidates of [url] ordered by probe; otherwise the plain order. */
     suspend fun resolve(url: String, chosen: DownloadSource, demote: DownloadSource? = null, probe: (String) -> Long? = ::probeOnce): List<SourceUrl> {

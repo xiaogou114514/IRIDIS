@@ -92,7 +92,7 @@ class GgufSearchV2216Test {
 
     @Test fun urlsForHits() = kotlinx.coroutines.runBlocking<Unit> {
         val ms = GgufSearch.RepoHit("unsloth/Qwen3-4B-GGUF", GgufSearch.Site.MS)
-        assertEquals(listOf("https://www.modelscope.cn/models/unsloth/Qwen3-4B-GGUF/resolve/master/sub/a%20b.gguf"),
+        assertEquals(listOf("https://www.modelscope.cn/api/v1/models/unsloth/Qwen3-4B-GGUF/repo?Revision=master&FilePath=sub%2Fa+b.gguf"),
             GgufSearch.urls(ms, "sub/a b.gguf", DownloadSource.AUTO).map { it.url })
         val hf = GgufSearch.RepoHit("unsloth/Qwen3-4B-GGUF", GgufSearch.Site.HF)
         assertEquals(listOf("https://hf-mirror.com/unsloth/Qwen3-4B-GGUF/resolve/main/x.gguf", "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/x.gguf"),
