@@ -198,8 +198,8 @@ class V220GenieXTest {
 
     @Test fun adspPathPutsOursFirstWithSemicolons() {
         assertEquals("/a", GenieX.adspPath("/a", null))
-        assertEquals("/a;/vendor/dsp", GenieXRuntime.adspPath("/a", "/vendor/dsp"))
-        assertEquals("/a;/b", GenieXRuntime.adspPath("/a", "/b;/a;"))
+        assertEquals("/a;/vendor/dsp", GenieX.adspPath("/a", "/vendor/dsp"))
+        assertEquals("/a;/b", GenieX.adspPath("/a", "/b;/a;"))
     }
 
 
