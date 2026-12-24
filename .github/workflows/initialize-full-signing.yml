@@ -1,6 +1,11 @@
 name: Initialize IRIDIS Full signing key
 
 on:
+  push:
+    branches:
+      - feature/mobiinfer-qwen4-npu-port
+    paths:
+      - .github/workflows/initialize-full-signing.yml
   workflow_dispatch:
 
 permissions:
