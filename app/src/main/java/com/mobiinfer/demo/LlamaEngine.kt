@@ -32,20 +32,7 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     @Volatile private var loadedKvPaged = false
     private val nativeScope = CoroutineScope(nativeDispatcher + SupervisorJob())
 
-    companion object {
-        const val PRESSURE_LOW_MB = 1000
-        const val PRESSURE_HIGH_MB = 2200
-        const val PRESSURE_CO_RESIDENT_LOW_MB = 750
-        const val PRESSURE_CO_RESIDENT_HIGH_MB = 1350
-        const val PRESSURE_STANDALONE_LOW_MB = 350
-        const val PRESSURE_STANDALONE_HIGH_MB = 480
-        const val PRESSURE_NEED_MB = 400
-        const val PRESSURE_STANDALONE_NEED_MB = 70
-        const val PRESSURE_POST_LOAD_CHECK_MB = 1600
-        const val PRESSURE_COOLDOWN_MS = 500
-        const val PRESSURE_BG_IDLE_KV_OFFLOAD_LOW_MB = -1
-        const val PRESSURE_BG_IDLE_KV_OFFLOAD_HIGH_MB = -1
-    }
+
 
     private val pressureController: MemoryPressureController by lazy {
         MemoryPressureController(
@@ -67,6 +54,18 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     }
 
     companion object {
+        const val PRESSURE_LOW_MB = 1000
+        const val PRESSURE_HIGH_MB = 2200
+        const val PRESSURE_CO_RESIDENT_LOW_MB = 750
+        const val PRESSURE_CO_RESIDENT_HIGH_MB = 1350
+        const val PRESSURE_STANDALONE_LOW_MB = 350
+        const val PRESSURE_STANDALONE_HIGH_MB = 480
+        const val PRESSURE_NEED_MB = 400
+        const val PRESSURE_STANDALONE_NEED_MB = 70
+        const val PRESSURE_POST_LOAD_CHECK_MB = 1600
+        const val PRESSURE_COOLDOWN_MS = 500
+        const val PRESSURE_BG_IDLE_KV_OFFLOAD_LOW_MB = -1
+        const val PRESSURE_BG_IDLE_KV_OFFLOAD_HIGH_MB = -1
         private const val TAG = "IrisMobiInfer"
         @Volatile private var libraryError: String? = null
 
