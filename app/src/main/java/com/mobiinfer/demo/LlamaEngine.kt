@@ -1,6 +1,11 @@
 package com.mobiinfer.demo
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import android.util.Log
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,12 +21,50 @@ import java.util.concurrent.atomic.AtomicBoolean
  * InferenceEngine. The IRIDIS adapter owns prompt formatting, cancellation,
  * lifecycle and UI integration.
  */
-class LlamaEngine(context: Context) {
+class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)) : MoeMemoryPressure.Owner {
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     @Volatile private var initialized = false
     @Volatile private var loaded = false
     @Volatile private var prepared = false
+    @Volatile private var elasticResizeEnabled = false
+    @Volatile private var loadedContextSize = 0
+    @Volatile private var loadedKvPaged = false
+    private val nativeScope = CoroutineScope(nativeDispatcher + SupervisorJob())
+
+    companion object {
+        const val PRESSURE_LOW_MB = 1000
+        const val PRESSURE_HIGH_MB = 2200
+        const val PRESSURE_CO_RESIDENT_LOW_MB = 750
+        const val PRESSURE_CO_RESIDENT_HIGH_MB = 1350
+        const val PRESSURE_STANDALONE_LOW_MB = 350
+        const val PRESSURE_STANDALONE_HIGH_MB = 480
+        const val PRESSURE_NEED_MB = 400
+        const val PRESSURE_STANDALONE_NEED_MB = 70
+        const val PRESSURE_POST_LOAD_CHECK_MB = 1600
+        const val PRESSURE_COOLDOWN_MS = 500
+        const val PRESSURE_BG_IDLE_KV_OFFLOAD_LOW_MB = -1
+        const val PRESSURE_BG_IDLE_KV_OFFLOAD_HIGH_MB = -1
+    }
+
+    private val pressureController: MemoryPressureController by lazy {
+        MemoryPressureController(
+            ownerDispatcher = nativeDispatcher,
+            ownerScope = nativeScope,
+            isNativeLoaded = { initialized },
+            isModelReadyState = { prepared },
+            isElasticResizeEnabled = { elasticResizeEnabled },
+            isKvPagedActive = { loadedKvPaged },
+            loadedContextSize = { loadedContextSize },
+            nativePressureStep = ::nativePressureStep,
+            nativePressureNotify = ::nativePressureNotify,
+            nativeSetElasticCoResident = ::nativeSetElasticCoResident,
+            nativePressureHandledAtMs = ::nativePressureHandledAtMs,
+            nativePressureCancel = ::nativePressureCancel,
+            nativeMoeStats = ::nativeMoeStats,
+            pressureOwner = this,
+        )
+    }
 
     companion object {
         private const val TAG = "IrisMobiInfer"
@@ -45,6 +88,12 @@ class LlamaEngine(context: Context) {
     private external fun setImageTokenLimitsNative(minTokens: Int, maxTokens: Int)
     // Exported by the bundled upstream v0.5.11 libmobiinfer.so. Must be set before load().
     private external fun setElasticResizeEnabledNative(enabled: Boolean)
+    private external fun nativePressureStep(lowMb: Int, highMb: Int, needMb: Int, cooldownMs: Int, requestedAtMs: Long): LongArray
+    private external fun nativePressureNotify(requestedAtMs: Long)
+    private external fun nativeSetElasticCoResident(coResident: Boolean)
+    private external fun nativePressureHandledAtMs(): Long
+    private external fun nativePressureCancel()
+    private external fun nativeMoeStats(): String
     private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
@@ -85,6 +134,7 @@ class LlamaEngine(context: Context) {
         check(initialized) { "Initialize the MobiInfer runtime before configuring elastic resize" }
         check(!loaded) { "Elastic resize must be configured before model loading" }
         setElasticResizeEnabledNative(enabled)
+        elasticResizeEnabled = enabled
         Log.i(TAG, "Elastic expert resize configured: enabled=$enabled")
     }
 
