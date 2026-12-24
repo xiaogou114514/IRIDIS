@@ -1,72 +1,46 @@
 [CmdletBinding()]
 param(
-    [string]$MobiInferRepo = "https://github.com/xiaogou114514/Mobiinfer-Android.git",
-    [string]$MobiInferCommit = "96137656151f2cf0cfd5306f5bafc95077b85a3d",
-    [string]$MobiInferDirectory = "third_party/mobiinfer-android"
+    [string]$ReleaseUrl = "https://github.com/IPADS-SAI/Mobiinfer-Android/releases/download/v0.5.11/MobiInfer-Android-v0.5.11.apk"
 )
-
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$mobiRoot = Join-Path $repoRoot $MobiInferDirectory
-$hexagonSdk = $env:HEXAGON_SDK_ROOT
-
-if ([string]::IsNullOrWhiteSpace($hexagonSdk) -or
-    -not (Test-Path (Join-Path $hexagonSdk "build/cmake/hexagon_fun.cmake"))) {
-    throw "必须先安装 Qualcomm Hexagon SDK，并设置 HEXAGON_SDK_ROOT；不带 HTP 的 CPU 包不能运行这个 Qwen4 GSQ-RCO 模型。"
-}
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw "找不到 git。" }
-if (-not (Get-Command java -ErrorAction SilentlyContinue)) { throw "找不到 Java；请安装项目要求的 JDK。" }
-
-if (-not (Test-Path (Join-Path $mobiRoot ".git"))) {
-    New-Item -ItemType Directory -Force -Path (Split-Path $mobiRoot -Parent) | Out-Null
-    git clone --filter=blob:none $MobiInferRepo $mobiRoot
-    if ($LASTEXITCODE -ne 0) { throw "克隆 MobiInfer 源码失败。" }
-}
-git -C $mobiRoot fetch origin $MobiInferCommit
-if ($LASTEXITCODE -ne 0) { throw "获取指定 MobiInfer commit 失败。" }
-git -C $mobiRoot checkout --detach $MobiInferCommit
-if ($LASTEXITCODE -ne 0) { throw "切换到固定 MobiInfer commit 失败。" }
-
-$appDir = Join-Path $mobiRoot "Android-App/MobiInfer-Android"
-$gradleFile = Join-Path $appDir "app/build.gradle.kts"
-if (-not (Test-Path $gradleFile)) { throw "MobiInfer Android 工程目录不完整：$appDir" }
-
-Push-Location $appDir
+$bundle = Join-Path $repoRoot "prebuilt-mobiinfer"
+$abiDir = Join-Path $bundle "arm64-v8a"
+$apk = Join-Path $bundle "MobiInfer-Android-v0.5.11.apk"
+$expectedSha256 = "473265392dec2c1f1a2f9ab8b17b5f5150139cf34ba82abc64a7ff5d0d9bdd74"
+New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+Invoke-WebRequest -Uri $ReleaseUrl -OutFile $apk
+$actualSha256 = (Get-FileHash -Algorithm SHA256 -Path $apk).Hash.ToLowerInvariant()
+if ($actualSha256 -ne $expectedSha256) { throw "官方 MobiInfer v0.5.11 APK SHA-256 不匹配：$actualSha256" }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path $abiDir) { Remove-Item -Recurse -Force $abiDir }
+New-Item -ItemType Directory -Force -Path $abiDir | Out-Null
+$archive = [System.IO.Compression.ZipFile]::OpenRead($apk)
 try {
-    & .\gradlew.bat :app:assembleRelease -PskipImageGen=1
-    if ($LASTEXITCODE -ne 0) { throw "MobiInfer ARM64/Hexagon 原生构建失败，检查 Gradle/CMake 输出。" }
-} finally {
-    Pop-Location
-}
-
-$mergedRoot = Join-Path $appDir "app/build/intermediates/merged_native_libs"
-$native = Get-ChildItem -Path $mergedRoot -Filter "libmobiinfer.so" -File -Recurse -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-if ($null -eq $native) {
-    throw "构建结束但没有找到 libmobiinfer.so；不能生成可用的 IRIDIS runtime bundle。"
-}
-
-$abiDir = $native.Directory
-$required = @("libmobiinfer.so", "libggml-hexagon.so")
-foreach ($name in $required) {
-    if (-not (Test-Path (Join-Path $abiDir.FullName $name))) {
-        throw "原生运行时缺少必需库：$name"
+    $entries = @($archive.Entries | Where-Object { $_.FullName -match '^lib/arm64-v8a/[^/]+\.so$' } | Sort-Object FullName)
+    if ($entries.Count -eq 0) { throw "官方 APK 中没有 arm64-v8a 原生库。" }
+    foreach ($entry in $entries) {
+        $target = [System.IO.File]::Create((Join-Path $abiDir $entry.Name))
+        $source = $entry.Open()
+        try { $source.CopyTo($target) } finally { $target.Dispose(); $source.Dispose() }
     }
+} finally { $archive.Dispose() }
+foreach ($required in @("libmobiinfer.so", "libggml-hexagon.so", "libggml-htp-v79.so")) {
+    $file = Join-Path $abiDir $required
+    if (-not (Test-Path $file) -or (Get-Item $file).Length -le 0) { throw "官方运行时缺少必需库：$required" }
 }
-
-$destination = Join-Path $repoRoot "prebuilt-mobiinfer/arm64-v8a"
-New-Item -ItemType Directory -Force -Path $destination | Out-Null
-Get-ChildItem -Path $destination -Filter "*.so" -File | Remove-Item -Force
-Get-ChildItem -Path $abiDir.FullName -Filter "*.so" -File | Copy-Item -Destination $destination -Force
-
-$skel = Get-ChildItem -Path $destination -Filter "libggml-htp-v79.so" -File
-if (-not $skel) {
-    throw "没有找到 libggml-htp-v79.so；SM8750 所需的 v79 DSP skel 未被打包。"
+$versionLines = @(
+    "source=IPADS-SAI/Mobiinfer-Android",
+    "release=v0.5.11",
+    "apk_sha256=$expectedSha256",
+    "abi=arm64-v8a",
+    "native_library_count=$($entries.Count)"
+)
+Set-Content -Path (Join-Path $bundle "VERSION") -Value $versionLines -Encoding ASCII
+$hashLines = Get-ChildItem -Path $abiDir -Filter "*.so" -File | Sort-Object Name | ForEach-Object {
+    $hash = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+    "$hash  $($_.Name)"
 }
-if (-not (Test-Path (Join-Path $destination "libmobiinfer.so"))) {
-    throw "复制后仍缺少 libmobiinfer.so。"
-}
-
-Write-Host "MobiInfer runtime 已准备好：$destination"
-Write-Host "下一步在 IRIDIS 仓库根目录执行："
-Write-Host ".\gradlew.bat :app:assembleLiteRelease -Piris.mobiInferNative=prebuilt-mobiinfer"
+Set-Content -Path (Join-Path $bundle "SHA256SUMS") -Value $hashLines -Encoding ASCII
+Write-Host "已验证并提取官方 MobiInfer v0.5.11 ARM64 runtime：$abiDir"
+Write-Host "已生成 VERSION 和 SHA256SUMS；此流程不需要本地安装 Hexagon SDK。"

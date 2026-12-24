@@ -1,6 +1,7 @@
 package com.mobiinfer.demo
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,11 +23,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * InferenceEngine. The IRIDIS adapter owns prompt formatting, cancellation,
  * lifecycle and UI integration.
  */
+internal data class InternalLoopbackEndpoint(val port: Int, val token: String)
+
 class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)) : MoeMemoryPressure.Owner {
     private val appContext = context.applicationContext
     private val closed = AtomicBoolean(false)
     @Volatile private var initialized = false
     @Volatile private var loaded = false
+    @Volatile private var loadAttempted = false
+    @Volatile private var internalEndpoint: InternalLoopbackEndpoint? = null
     @Volatile private var prepared = false
     @Volatile private var elasticResizeEnabled = false
     @Volatile private var loadedContextSize = 0
@@ -96,6 +101,9 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     private external fun nativePressureHandledAtMs(): Long
     private external fun nativePressureCancel()
     private external fun nativeMoeStats(): String
+    private external fun localApiInternalTokenNative(): String
+    private external fun rebindLocalApiNative(host: String, port: Int, key: String): Int
+    private external fun stopLocalApiNative()
     private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
@@ -126,22 +134,27 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         runCatching { nativeSetCacheDir(appContext.cacheDir.absolutePath) }
             .onFailure { Log.w(TAG, "Failed to register native cache directory", it) }
         if (initialized) return@runCatching
-        val nativeDir = appContext.applicationInfo.nativeLibraryDir
-        val probe = File(appContext.noBackupFilesDir, "mobiinfer/htp-probe").apply {
-            parentFile?.mkdirs()
+
+        val probeLog = HtpProbeLog(appContext.noBackupFilesDir)
+        val decision = probeLog.resolve(isMediaTekDevice())
+        val shouldProbeHtp = allowHtp && decision.allowHtp
+        val probePath = if (shouldProbeHtp) decision.probePath else ""
+        if (decision.interruptedProbeFallback) {
+            Log.w(TAG, "Earlier HTP initialization was interrupted; this launch disables HTP. " + probeLog.diagnosticText())
         }
-        init(nativeDir, allowHtp, probe.absolutePath)
-        // Match the official v0.5.11 post-init setup. KV snapshots are enabled by
-        // default upstream and share the pressure controller's app-files root.
+        init(appContext.applicationInfo.nativeLibraryDir, shouldProbeHtp, probePath)
+
         val snapshotDir = File(appContext.filesDir, "kv_snapshots").apply { mkdirs() }
         runCatching {
             nativeConfigureKvSnapshots(snapshotDir.absolutePath, true, DEFAULT_KV_SNAPSHOT_MAX_BYTES)
         }.onFailure { Log.w(TAG, "Failed to initialize native KV snapshot store", it) }
         runCatching { setDmaPaceModeNative(DMA_PACE_MODE_OFF) }
             .onFailure { Log.w(TAG, "Unable to apply default HTP DMA pacing mode", it) }
+
         initialized = true
         val lowVmem = runCatching { nativeIsLowVmem() }.getOrDefault(false)
-        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}, lowVmem=$lowVmem")
+        Log.i(TAG, "Native runtime initialized: " + nativeGetBackendDescription() +
+            ", lowVmem=" + lowVmem + ", htpAllowed=" + shouldProbeHtp)
     }
 
     /** Match upstream MobiInfer's pre-load elastic expert allocation switch. */
@@ -161,12 +174,13 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         contextSize: Int,
     ): Result<Unit> = runCatching {
         check(initialized) { "MobiInfer runtime is not initialized" }
-        check(modelPath.isFile) { "Model file does not exist: ${modelPath.name}" }
-        check(expertsDirectory.isDirectory) { "Tiled expert directory is missing" }
-        setImageTokenLimitsNative(64, 1024)
+        check(modelPath.isFile && modelPath.canRead()) { "Model file is missing or unreadable: " + modelPath.name }
+        check(expertsDirectory.isDirectory && expertsDirectory.canRead()) { "Tiled expert directory is missing or unreadable" }
         require(memoryBudgetMb > 0) { "Memory budget must be positive" }
-        require(contextSize >= 512) { "Context length must be at least 512" }
+        require(contextSize >= 1_024) { "Context length must be at least 1024" }
+        setImageTokenLimitsNative(64, 1024)
         loadedContextSize = contextSize
+        loadAttempted = true
         check(load(modelPath.absolutePath, expertsDirectory.absolutePath, memoryBudgetMb, contextSize) == 0) {
             nativeError("Model load failed")
         }
@@ -183,6 +197,41 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         loadedContextSize = MemoryPressureController.parseContextSizeFromStats(stats, loadedContextSize)
         pressureController.attach()
         Log.i(TAG, "MobiInfer pressure controller attached: elastic=$elasticResizeEnabled, kvPaged=$loadedKvPaged, ctx=$loadedContextSize")
+    }
+
+    fun effectiveContextSize(): Int = loadedContextSize
+
+    val hasInternalLoopbackServer: Boolean
+        get() = internalEndpoint != null
+
+    fun internalLoopbackEndpoint(): InternalLoopbackEndpoint? = internalEndpoint
+
+    @Synchronized
+    fun startInternalLoopbackServer(): Result<InternalLoopbackEndpoint> = runCatching {
+        check(prepared) { "Prepare the MobiInfer model before starting its local listener" }
+        internalEndpoint?.let { return@runCatching it }
+        val token = localApiInternalTokenNative().trim()
+        check(token.isNotEmpty()) { "Native local API did not provide an internal token" }
+        val preferred = runCatching { rebindLocalApiNative("127.0.0.1", 8080, token) }.getOrDefault(0)
+        val port = if (preferred in 1024..65535) preferred else rebindLocalApiNative("127.0.0.1", 0, token)
+        check(port in 1024..65535) { "Native loopback listener could not bind to a local port" }
+        InternalLoopbackEndpoint(port, token).also { internalEndpoint = it }
+    }
+
+    @Synchronized
+    fun stopInternalLoopbackServer() {
+        if (internalEndpoint == null) return
+        internalEndpoint = null
+        runCatching { stopLocalApiNative() }
+            .onFailure { Log.w(TAG, "Unable to stop the internal MobiInfer listener", it) }
+    }
+
+    fun onInferenceStarted() {
+        if (prepared) pressureController.onInferenceStarted()
+    }
+
+    suspend fun onInferenceFinished() {
+        if (prepared) pressureController.onInferenceFinished()
     }
 
     fun loadVisionProjector(path: File, imageMaxSliceNums: Int = -1): Result<Unit> = runCatching {
@@ -283,11 +332,13 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
 
     @Synchronized
     fun unloadModel() {
-        if (!initialized || !loaded) return
+        if (!initialized || !loadAttempted) return
+        stopInternalLoopbackServer()
         pressureController.detach()
-        runCatching { unload() }
+        runCatching { unload() }.onFailure { Log.w(TAG, "Native unload failed", it) }
         loaded = false
         prepared = false
+        loadAttempted = false
         loadedContextSize = 0
         loadedKvPaged = false
     }
@@ -296,20 +347,27 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         if (initialized) {
+            stopInternalLoopbackServer()
             pressureController.shutdown()
-            runCatching { if (loaded) unload() }
-            runCatching { shutdown() }
+            if (loadAttempted) runCatching { unload() }
+                .onFailure { Log.w(TAG, "Native unload during close failed", it) }
+            runCatching { shutdown() }.onFailure { Log.w(TAG, "Native shutdown failed", it) }
         }
         nativeScope.cancel()
         loaded = false
         prepared = false
+        loadAttempted = false
         initialized = false
+        loadedContextSize = 0
+        loadedKvPaged = false
     }
 
     override fun onPressureRequested(request: MoePressureRequest) =
         pressureController.onPressureRequested(request)
 
-    fun onForeground() = pressureController.onForeground()
+    fun onForeground() {
+        if (prepared) pressureController.onForeground()
+    }
 
     fun updateElasticCoResidency(coResident: Boolean) =
         pressureController.updateElasticCoResidency(coResident)
@@ -317,6 +375,11 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     private fun finishInferenceAsync() {
         nativeScope.launch { pressureController.onInferenceFinished() }
     }
+
+    private fun isMediaTekDevice(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (Build.SOC_MANUFACTURER.equals("MediaTek", ignoreCase = true) ||
+                (Build.SOC_MODEL.startsWith("MT", ignoreCase = true) && Build.SOC_MODEL.getOrNull(2)?.isDigit() == true))
 
     private fun nativeError(fallback: String): String =
         runCatching { lastErrorNative().takeIf { it.isNotBlank() } ?: fallback }

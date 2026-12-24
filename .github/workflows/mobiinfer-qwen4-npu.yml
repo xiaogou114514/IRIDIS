@@ -1,8 +1,7 @@
-run-name: MobiInfer Qwen4 build (${{ github.ref_name }})
-name: mobiInfer-qwen4-npu
+name: MobiInfer Qwen4 NPU
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: mobiinfer-qwen4-npu
   cancel-in-progress: true
 
 on:
@@ -17,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -29,7 +28,7 @@ jobs:
       - name: Install build utilities
         run: |
           sudo apt-get update
-          sudo apt-get install -y git curl unzip zip python3 ninja-build cmake build-essential patchelf
+          sudo apt-get install -y git curl unzip zip python3 ninja-build cmake build-essential patchelf binutils
 
       - uses: actions/checkout@v4
 
@@ -58,69 +57,84 @@ jobs:
           java -version
           "$ANDROID_HOME/ndk/27.2.12479018/ndk-build" --version
 
-      - name: Extract verified MobiInfer v0.5.11 native runtime from official APK
-        id: extract-runtime
-        if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+      - name: Extract verified official MobiInfer v0.5.11 runtime
         run: bash scripts/build-mobiinfer-runtime.sh
 
-      - name: Fetch pinned IRIDIS dependencies required by Gradle tests and builds
-        id: fetch-deps
+      - name: Verify runtime provenance, ABI and required JNI exports
+        run: bash scripts/verify-mobiinfer-runtime.sh
+
+      - name: Fetch pinned IRIDIS dependencies
         run: sh scripts/fetch-deps.sh
 
-      - name: Run Full-variant unit tests
-        if: ${{ false }}
-        run: ./gradlew --no-daemon --stacktrace :app:testFullDebugUnitTest
+      - name: Run Lite and Full unit-test suites without skips
+        run: |
+          ./gradlew --no-daemon --continue --stacktrace \
+            :app:testLiteDebugUnitTest \
+            :app:testFullDebugUnitTest
 
-      - name: Upload unit test reports even when tests fail
+      - name: Upload unit-test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: iridis-unit-test-reports
+          name: iridis-mobiinfer-unit-test-reports
           path: |
+            app/build/reports/tests/testLiteDebugUnitTest/**
+            app/build/test-results/testLiteDebugUnitTest/**
             app/build/reports/tests/testFullDebugUnitTest/**
             app/build/test-results/testFullDebugUnitTest/**
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Build installable IRIDIS Lite Debug APK with MobiInfer runtime
-        id: build-apk
-        if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.extract-runtime.outcome == 'success' && steps.fetch-deps.outcome == 'success' }}
+      - name: Build Lite and Full Debug APKs
         run: |
           ./gradlew --no-daemon --stacktrace \
             :app:assembleLiteDebug \
+            :app:assembleFullDebug \
             -Piris.mobiInferNative=prebuilt-mobiinfer
 
-      - name: Verify packaged ARM64 MobiInfer libraries
-        if: ${{ always() && steps.build-apk.outcome == 'success' }}
+      - name: Verify both APKs contain the complete ARM64 runtime
         run: |
-          APK="$(find app/build/outputs/apk/lite/debug -maxdepth 1 -type f -name '*.apk' | head -n 1)"
-          test -n "$APK" && test -s "$APK"
-          for lib in prebuilt-mobiinfer/arm64-v8a/*.so; do
-            name="${lib##*/}"
-            unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$name" || {
-              echo "APK is missing $name" >&2
-              exit 1
-            }
+          for variant in lite full; do
+            APK="$(find "app/build/outputs/apk/$variant/debug" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+            test -n "$APK" && test -s "$APK"
+            for lib in prebuilt-mobiinfer/arm64-v8a/*.so; do
+              name="$(basename "$lib")"
+              unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$name" || {
+                echo "$variant APK is missing $name" >&2
+                exit 1
+              }
+            done
+            for required in libmobiinfer.so libggml-hexagon.so libggml-htp-v79.so; do
+              unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$required" || exit 1
+            done
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+            sha256sum "$APK"
+            echo "Verified $variant APK: $APK"
           done
-          echo "Verified all $(find prebuilt-mobiinfer/arm64-v8a -maxdepth 1 -name '*.so' | wc -l) MobiInfer libraries in $APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
 
-      - name: Upload MobiInfer native runtime
-        if: ${{ always() && steps.build-apk.outcome == 'success' && steps.extract-runtime.outcome == 'success' }}
+      - name: Upload extracted MobiInfer runtime
         uses: actions/upload-artifact@v4
         with:
           name: mobiinfer-qwen4-hexagon-arm64-runtime
           path: |
             prebuilt-mobiinfer/arm64-v8a/*.so
             prebuilt-mobiinfer/VERSION
+            prebuilt-mobiinfer/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload IRIDIS APK
-        if: ${{ always() && steps.build-apk.outcome == 'success' }}
+      - name: Upload Lite Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: iridis-mobiinfer-qwen4-lite-debug
           path: app/build/outputs/apk/lite/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Full Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iridis-mobiinfer-qwen4-full-debug
+          path: app/build/outputs/apk/full/debug/*.apk
           if-no-files-found: error
           retention-days: 14
