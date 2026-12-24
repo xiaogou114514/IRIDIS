@@ -1,0 +1,80 @@
+name: Initialize IRIDIS Full signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  initialize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Ensure this is the intended private feature branch
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          test "$REF" = "refs/heads/feature/mobiinfer-qwen4-npu-port" || {
+            echo "Run this workflow only on feature/mobiinfer-qwen4-npu-port." >&2
+            exit 1
+          }
+
+      - name: Generate one-time Full signing keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/iridis-full-signing"
+          mkdir -p "$WORK"
+          STORE_PASSWORD="$(openssl rand -hex 32)"
+          KEY_ALIAS="iridis-full-upload"
+          keytool -genkeypair -noprompt \
+            -keystore "$WORK/iridis-full-upload.p12" \
+            -storetype PKCS12 \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$STORE_PASSWORD" \
+            -alias "$KEY_ALIAS" \
+            -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=IRIDIS Full, OU=Android, O=IRIDIS"
+          KEYSTORE_B64="$(base64 -w 0 "$WORK/iridis-full-upload.p12")"
+          {
+            printf 'IRIDIS_FULL_KEYSTORE_BASE64=%s\n' "$KEYSTORE_B64"
+            printf 'IRIDIS_FULL_STORE_PASSWORD=%s\n' "$STORE_PASSWORD"
+            printf 'IRIDIS_FULL_KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'IRIDIS_FULL_KEY_PASSWORD=%s\n' "$STORE_PASSWORD"
+          } > "$WORK/github-secrets.txt"
+          chmod 600 "$WORK/iridis-full-upload.p12" "$WORK/github-secrets.txt"
+          cat > "$WORK/README.txt" <<'EOF'
+IRIDIS Full signing-key bootstrap
+
+This archive contains the one permanent signing identity for IRIDIS Full.
+Keep it private. Do not share it, upload it elsewhere, or commit it to the repository.
+
+On GitHub mobile:
+1. Open the repository Settings.
+2. Open Secrets and variables > Actions.
+3. Choose New repository secret.
+4. Create the FOUR secrets using the exact names in github-secrets.txt.
+5. For each secret, paste only the value after the first '=' on its line.
+6. Confirm all four secrets exist before deleting this downloaded archive.
+
+Secret names:
+- IRIDIS_FULL_KEYSTORE_BASE64
+- IRIDIS_FULL_STORE_PASSWORD
+- IRIDIS_FULL_KEY_ALIAS
+- IRIDIS_FULL_KEY_PASSWORD
+
+The artifact expires after one day. After all four secrets are saved, delete the
+downloaded archive from your phone. Never print the secret values in Actions logs.
+EOF
+          cd "$WORK"
+          zip -q "$RUNNER_TEMP/iridis-full-signing-bootstrap.zip" github-secrets.txt README.txt
+          echo "Signing keystore generated. Secret values were not written to the workflow log."
+
+      - name: Upload one-time private bootstrap package
+        uses: actions/upload-artifact@v4
+        with:
+          name: iridis-full-signing-bootstrap
+          path: ${{ runner.temp }}/iridis-full-signing-bootstrap.zip
+          if-no-files-found: error
+          retention-days: 1
