@@ -204,10 +204,10 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     val hasInternalLoopbackServer: Boolean
         get() = internalEndpoint != null
 
-    fun internalLoopbackEndpoint(): InternalLoopbackEndpoint? = internalEndpoint
+    internal fun internalLoopbackEndpoint(): InternalLoopbackEndpoint? = internalEndpoint
 
     @Synchronized
-    fun startInternalLoopbackServer(): Result<InternalLoopbackEndpoint> = runCatching {
+    internal fun startInternalLoopbackServer(): Result<InternalLoopbackEndpoint> = runCatching {
         check(prepared) { "Prepare the MobiInfer model before starting its local listener" }
         internalEndpoint?.let { return@runCatching it }
         val token = localApiInternalTokenNative().trim()
