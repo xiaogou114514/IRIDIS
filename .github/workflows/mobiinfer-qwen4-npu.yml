@@ -61,7 +61,7 @@ jobs:
             third_party/mnn
             third_party/qnn-api
             app/libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
-          key: iridis-deps-ubuntu24-${{ hashFiles('scripts/fetch-deps.sh', 'native-patches/**') }}
+          key: iridis-deps-ubuntu24-ndk27-mnn-src-${{ hashFiles('scripts/fetch-deps.sh', 'scripts/build-mnn-android.sh', 'scripts/mnn-port-patch.py', 'native-patches/**') }}
           restore-keys: |
             iridis-deps-ubuntu24-
 
@@ -105,8 +105,10 @@ jobs:
       - name: Verify runtime provenance, ABI and required JNI exports
         run: bash scripts/verify-mobiinfer-runtime.sh
 
-      - name: Fetch pinned IRIDIS dependencies
-        run: sh scripts/fetch-deps.sh
+      - name: Fetch dependencies and rebuild MNN with the pinned NDK
+        env:
+          NDK: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: sh scripts/fetch-deps.sh --build-mnn
 
       - name: Prepare test checkpoint directory
         run: mkdir -p .ci-cache
