@@ -368,9 +368,9 @@ class V1100Test {
         val all = AgentPrompt.build(AgentTools.all)
         assertTrue("prompt ≈ ${TokenEstimator.estimate(all)} tokens", TokenEstimator.estimate(all) <= 800)
         // 2.2.2 (6e9df34): recall is folded into search_local (recall stays a legacy name)
-        assertTrue(all.contains("list(")); assertTrue(all.contains("memory(")); assertTrue(all.contains("use recall"))
+        assertTrue(all.contains("list(")); assertTrue(all.contains("memory(")); assertTrue(all.contains("save durable facts with memory"))
         val without = AgentPrompt.build(AgentTools.all.filter { it.name != "memory" && it.name != "recall" })
-        assertFalse(without.contains("memory(")); assertFalse(without.contains("use recall"))
+        assertFalse(without.contains("memory(")); assertFalse(without.contains("save durable facts with memory"))
         assertEquals("回忆", com.iris.localai.ui.agent.StepText.label("recall"))
         assertEquals("长期记忆", com.iris.localai.ui.agent.StepText.label("memory"))
     }
@@ -549,29 +549,25 @@ class V1100Test {
 
     private fun fence(tool: String, args: String) = "```tool\n{\"tool\": \"$tool\", \"args\": $args}\n```"
 
-    @Test fun agentLoopUsesRecallThenMemory() = runTest {
-        val st = seeded(true, "loop.db")
+    @Test fun agentLoopUsesMemoryTool() = runTest {
         val docs = MemoryDocs(File(tmp, "memory"))
-        val e = ToolEnv(sandbox, UndoStore(File(tmp, "u")), history = HistorySearchAdapter(st), memory = docs, conversationId = "c1")
+        val e = ToolEnv(sandbox, UndoStore(File(tmp, "u")), memory = docs)
         val m = FakeModel(
-            fence("search_local", "{\"query\": \"数据库迁移\"}"),
             "<tool_call>{\"name\":\"memory\",\"arguments\":{\"action\":\"add\",\"target\":\"memory\",\"content\":\"迁移前先备份\"}}</tool_call>",
             "已记住：迁移前先备份。",
         )
         val settings = AgentSettings()
         val cb = Recorder(UserDecision.ALLOW_ONCE)
         val o = AgentLoop(m, AgentTools.all.filter { settings.isEnabled(it) }, { settings.permission(it) }, e, cb).run(
-            listOf(PromptMessage(PromptMessage.SYSTEM, "sys"), PromptMessage(PromptMessage.USER, "之前说的迁移方案是什么？记下来")),
+            listOf(PromptMessage(PromptMessage.SYSTEM, "sys"), PromptMessage(PromptMessage.USER, "把迁移前先备份记下来")),
         )
         assertEquals(AgentStop.DONE, o.stop)
-        assertEquals(listOf("list", "memory"), o.steps.map { it.tool })
+        assertEquals(listOf("memory"), o.steps.map { it.tool })
         assertTrue(o.steps.all { it.status == StepStatus.OK })
-        assertEquals(listOf("memory"), cb.asked) // recall = allow, memory = ask
+        assertEquals(listOf("memory"), cb.asked)
         assertEquals(1, cb.memoryChanged)
         assertEquals("- 迁移前先备份", docs.read(MemoryTarget.MEMORY))
-        val recallResult = m.seen[1].last().content
-        assertTrue(recallResult.startsWith("<tool_response>")); assertTrue(recallResult.contains("先备份"))
-        assertTrue(m.seen[2].last().content.contains("MEMORY.md added"))
+        assertTrue(m.seen[1].last().content.contains("MEMORY.md added"))
     }
 
     @Test fun deniedMemoryCallChangesNothing() = runTest {

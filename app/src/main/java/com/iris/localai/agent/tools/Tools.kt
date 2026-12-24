@@ -28,7 +28,7 @@ enum class ToolGroup(val title: String, val label: String, val hint: String) {
     WEB("Web", "联网", "you are online; never say you have no internet"),
     PHONE("Phone", "手机", "asks user first"),
     TASKS("Tasks", "定时", ""),
-    MEMORY("Memory", "记忆", "use recall for older turns"),
+    MEMORY("Memory", "记忆", "save durable facts with memory"),
     SKILLS("Skills", "技能", ""),
     /** on-device image generation (generate_image). No hint: listed under "Other" in the prompt. */
     IMAGE("Image", "生图", ""),
