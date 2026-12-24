@@ -63,12 +63,11 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-apk]') }}
         run: bash scripts/build-mobiinfer-runtime.sh
 
-      - name: Fetch pinned IRIDIS dependencies
+      - name: Fetch pinned IRIDIS dependencies required by Gradle tests and builds
         id: fetch-deps
-        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-apk]') }}
         run: sh scripts/fetch-deps.sh
 
-      - name: Run Lite unit tests
+      - name: Run Full-variant unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testFullDebugUnitTest
 
       - name: Upload unit test reports even when tests fail
