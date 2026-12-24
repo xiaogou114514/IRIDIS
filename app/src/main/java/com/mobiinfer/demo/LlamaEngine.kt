@@ -123,7 +123,8 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     fun initialize(allowHtp: Boolean = true): Result<Unit> = runCatching {
         check(!closed.get()) { "MobiInfer bridge is closed" }
         loadNativeLibraries()?.let { error(it) }
-        nativeSetCacheDir(appContext.cacheDir.absolutePath)
+        runCatching { nativeSetCacheDir(appContext.cacheDir.absolutePath) }
+            .onFailure { Log.w(TAG, "Failed to register native cache directory", it) }
         if (initialized) return@runCatching
         val nativeDir = appContext.applicationInfo.nativeLibraryDir
         val probe = File(appContext.noBackupFilesDir, "mobiinfer/htp-probe").apply {
@@ -133,11 +134,14 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         // Match the official v0.5.11 post-init setup. KV snapshots are enabled by
         // default upstream and share the pressure controller's app-files root.
         val snapshotDir = File(appContext.filesDir, "kv_snapshots").apply { mkdirs() }
-        nativeConfigureKvSnapshots(snapshotDir.absolutePath, true, DEFAULT_KV_SNAPSHOT_MAX_BYTES)
+        runCatching {
+            nativeConfigureKvSnapshots(snapshotDir.absolutePath, true, DEFAULT_KV_SNAPSHOT_MAX_BYTES)
+        }.onFailure { Log.w(TAG, "Failed to initialize native KV snapshot store", it) }
         runCatching { setDmaPaceModeNative(DMA_PACE_MODE_OFF) }
             .onFailure { Log.w(TAG, "Unable to apply default HTP DMA pacing mode", it) }
         initialized = true
-        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}, lowVmem=${nativeIsLowVmem()}")
+        val lowVmem = runCatching { nativeIsLowVmem() }.getOrDefault(false)
+        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}, lowVmem=$lowVmem")
     }
 
     /** Match upstream MobiInfer's pre-load elastic expert allocation switch. */
@@ -196,7 +200,7 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     /** Hardware HTP VMEM tier reported by the exact upstream native runtime. */
     fun isLowVmemDevice(): Boolean {
         check(initialized) { "Initialize the MobiInfer runtime before querying HTP VMEM" }
-        return nativeIsLowVmem()
+        return runCatching { nativeIsLowVmem() }.getOrDefault(false)
     }
 
     fun backend(): Pair<String, String> {
