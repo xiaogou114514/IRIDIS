@@ -399,7 +399,7 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
             is RecommendedCatalog.Kind.Hub -> { RecommendedCatalog.lastStarted = item.id; downloadMnn(k.repoId, k.file) }
             is RecommendedCatalog.Kind.Bundle -> {
                 RecommendedCatalog.lastStarted = item.id
-                c.mnnHub.startBundle(c.scope, k.repoId, k.manifestFile, k.requiredFiles, k.primaryFile, c.settings.current.downloadSource) { m ->
+                c.mnnHub.startBundle(c.scope, k.repoId, k.manifestFile, k.requiredFiles, k.primaryFile, c.settings.current.downloadSource, k.manifestFormat, k.optionalFiles) { m ->
                     recordDownload(k.repoId)
                     if (c.engine.state.value !is EngineState.Ready) c.engine.load(m)
                 }
