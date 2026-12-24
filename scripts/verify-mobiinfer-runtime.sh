@@ -18,7 +18,7 @@ for lib in "$LIBDIR"/*.so; do
     libggml-htp-*.so)
       # HTP kernels are DSP-side ELF objects (Qualcomm Hexagon), although
       # Android packages them beside AArch64 host libraries.
-      if ! grep -qi 'Hexagon' <<<"$machine"; then
+      if ! grep -Eqi 'Hexagon|DSP6' <<<"$machine"; then
         echo "Expected a Qualcomm Hexagon DSP object in $lib, got: $machine" >&2
         exit 1
       fi
