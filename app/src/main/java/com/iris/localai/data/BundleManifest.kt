@@ -81,7 +81,7 @@ object BundleManifestParser {
                 ?: throw IOException("JSON manifest file entry has no path")
             val checksum = obj["sha256"]?.jsonPrimitive?.content
                 ?: throw IOException("JSON manifest file entry has no sha256")
-            val size = obj["size"]?.jsonPrimitive?.content?.toLongOrNull()
+            val size = obj["size"]?.jsonPrimitive?.content?.let { it.toLongOrNull() ?: throw IOException("Invalid file size for $path") }
             BundleManifestEntry(path.removePrefix("./"), checksum, size)
         }
     } catch (e: IOException) {
