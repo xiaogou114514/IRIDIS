@@ -60,10 +60,12 @@ jobs:
 
       - name: Extract verified MobiInfer v0.5.11 native runtime from official APK
         id: extract-runtime
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-apk]') }}
         run: bash scripts/build-mobiinfer-runtime.sh
 
       - name: Fetch pinned IRIDIS dependencies
         id: fetch-deps
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-apk]') }}
         run: sh scripts/fetch-deps.sh
 
       - name: Run Lite unit tests
@@ -82,7 +84,7 @@ jobs:
 
       - name: Build installable IRIDIS Lite Debug APK with MobiInfer runtime
         id: build-apk
-        if: ${{ always() && steps.extract-runtime.outcome == 'success' && steps.fetch-deps.outcome == 'success' }}
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-apk]')) && steps.extract-runtime.outcome == 'success' && steps.fetch-deps.outcome == 'success' }}
         run: |
           ./gradlew --no-daemon --stacktrace \
             :app:assembleLiteDebug \

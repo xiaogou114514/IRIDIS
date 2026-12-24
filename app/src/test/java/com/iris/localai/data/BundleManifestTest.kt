@@ -29,7 +29,7 @@ class BundleManifestTest {
     }
 
     @Test fun rejectsDuplicateAndUnsafeManifestPaths() {
-        assertThrows(IllegalArgumentException::class.java) {
+        assertThrows(java.io.IOException::class.java) {
             BundleManifestParser.parse(
                 "$hashA  model.gguf\n$hashB  model.gguf",
                 ManifestFormat.SHA256SUMS,
