@@ -62,6 +62,20 @@ class GgufSearchV2216Test {
         assertTrue(f.choices.none { it.main.projector })
     }
 
+    @Test fun detectsChecksumIndexedExpertBundles() {
+        val bundle = GgufSearch.detectBundle(listOf(
+            "SHA256SUMS" to 100L,
+            "models/qwen4-les-hexagon.gguf" to 1000L,
+            "experts-htp-tiled/manifest.json" to 20L,
+            "experts-htp-tiled/layer_000.bin" to 300L,
+            "experts-htp-tiled/layer_001.bin" to 300L,
+            "models/mmproj.gguf" to 50L,
+        ))
+        assertEquals("SHA256SUMS", bundle?.manifestPath)
+        assertEquals(setOf("experts-htp-tiled/manifest.json", "experts-htp-tiled/layer_000.bin", "experts-htp-tiled/layer_001.bin"), bundle?.requiredFiles)
+        assertNull(GgufSearch.detectBundle(listOf("SHA256SUMS" to 10L, "model.gguf" to 20L)))
+    }
+
     @Test fun localNamesAndCompanions() {
         val p = GgufSearch.projectorLocalName("Qwen3-VL-4B-Q4_K_M.gguf", "mmproj-F16.gguf")
         assertEquals("Qwen3-VL-4B-Q4_K_M-mmproj-F16.gguf", p)
@@ -92,8 +106,12 @@ class GgufSearchV2216Test {
 
     @Test fun urlsForHits() = kotlinx.coroutines.runBlocking<Unit> {
         val ms = GgufSearch.RepoHit("unsloth/Qwen3-4B-GGUF", GgufSearch.Site.MS)
-        assertEquals(listOf("https://www.modelscope.cn/api/v1/models/unsloth/Qwen3-4B-GGUF/repo?Revision=master&FilePath=sub%2Fa+b.gguf"),
-            GgufSearch.urls(ms, "sub/a b.gguf", DownloadSource.AUTO).map { it.url })
+        assertEquals(listOf(
+            "https://www.modelscope.cn/models/unsloth/Qwen3-4B-GGUF/resolve/master/sub/a%20b.gguf",
+            "https://www.modelscope.cn/api/v1/models/unsloth/Qwen3-4B-GGUF/repo?Revision=master&FilePath=sub%2Fa+b.gguf",
+            "https://hf-mirror.com/unsloth/Qwen3-4B-GGUF/resolve/main/sub/a%20b.gguf",
+            "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/sub/a%20b.gguf",
+        ), GgufSearch.urls(ms, "sub/a b.gguf", DownloadSource.MODELSCOPE).map { it.url })
         val hf = GgufSearch.RepoHit("unsloth/Qwen3-4B-GGUF", GgufSearch.Site.HF)
         assertEquals(listOf("https://hf-mirror.com/unsloth/Qwen3-4B-GGUF/resolve/main/x.gguf", "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/x.gguf"),
             GgufSearch.urls(hf, "x.gguf", DownloadSource.HF_MIRROR).map { it.url })

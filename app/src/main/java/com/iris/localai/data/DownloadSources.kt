@@ -149,6 +149,33 @@ object DownloadSources {
     }
 
     /**
+     * Build source-aware candidates for a repository path. ModelScope resolve is preferred; its official
+     * API download URL remains as a same-source fallback, followed by the configured HF mirrors.
+     */
+    fun candidatesForRepo(
+        repoId: String,
+        path: String,
+        order: List<DownloadSource>,
+        modelScopeRepo: MsRepo? = modelScopeFor(repoId),
+    ): List<SourceUrl> {
+        val hfPath = MnnHub.encodePath(path)
+        return buildList {
+            order.forEach { source ->
+                when (source) {
+                    DownloadSource.MODELSCOPE -> modelScopeRepo?.let { ms ->
+                        val msPath = ms.prefix + path
+                        add(SourceUrl(source, "$MS/models/${ms.id}/resolve/master/${MnnHub.encodePath(msPath)}"))
+                        add(SourceUrl(null, "$MS/api/v1/models/${ms.id}/repo?Revision=master&FilePath=${java.net.URLEncoder.encode(msPath, "UTF-8")}"))
+                    }
+                    DownloadSource.HF_MIRROR, DownloadSource.HUGGING_FACE ->
+                        add(SourceUrl(source, "${source.baseUrl}/$repoId/resolve/main/$hfPath"))
+                    DownloadSource.AUTO -> Unit
+                }
+            }
+        }
+    }
+
+    /**
      * 3.4.1：GitHub 原始文件（生图引擎库）在国内常连不上，下到约 93% 时卡住报「换源重试」。
      * GitHub 地址后面追加两个国内可用的转发地址；文件下完仍按 SHA-256 校验才加载。Pure.
      */

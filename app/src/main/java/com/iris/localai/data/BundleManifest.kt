@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
 import java.io.IOException
 
 /**
@@ -95,3 +96,14 @@ object BundleManifestParser {
 internal fun String.isSafeBundlePath(): Boolean =
     isNotBlank() && !startsWith('/') && '\\' !in this &&
         split('/').none { it.isEmpty() || it == "." || it == ".." }
+
+/** Resolve a manifest-relative path and create its parent directories before download. */
+fun bundleTarget(root: File, relativePath: String): File {
+    if (!relativePath.isSafeBundlePath()) throw IOException("Unsafe bundle path: $relativePath")
+    val target = File(root, relativePath)
+    val parent = target.parentFile
+    if (parent != null && !parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+        throw IOException("Cannot create bundle directory: ${parent.path}")
+    }
+    return target
+}

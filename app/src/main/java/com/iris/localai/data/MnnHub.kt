@@ -74,7 +74,7 @@ class MnnHub(private val repo: ModelRepository) {
         lastTick = now; return true
     }
 
-    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null, bundleFormat: ManifestFormat = ManifestFormat.SHA256SUMS, bundleOptionalFiles: Set<String> = emptySet(), bundleChecksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null, bundleFormat: ManifestFormat = ManifestFormat.SHA256SUMS, bundleOptionalFiles: Set<String> = emptySet(), bundleChecksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256, modelScopeRepoId: String? = null): LocalModel = withContext(Dispatchers.IO) {
         val repoId = MnnModels.parseRepoId(input) ?: throw IOException(I18n.s(R.string.data_81c8d3))
         val name = ModelFiles.sanitizeFileName(repoId.substringAfter('/'))
         val modelsDir = repo.modelsDir // resolved once: shared Download/IRIDIS/models when available
@@ -87,10 +87,11 @@ class MnnHub(private val repo: ModelRepository) {
         try {
             // list the repo on every candidate source (自动: in parallel, the listing doubles as the
             // speed probe); files then come from the ranked sources, each falling through to the next.
-            val (order, all) = listAll(repoId, source, demote)
+            val modelScopeRepo = modelScopeRepoId?.let { DownloadSources.MsRepo(it) } ?: DownloadSources.modelScopeFor(repoId)
+            val (order, all) = listAll(repoId, source, demote, modelScopeRepo)
             sources = order
             if (bundleManifest != null) {
-                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), bundleFormat, bundleOptionalFiles, bundleChecksumAlgorithm, order, all, target, partName)
+                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), bundleFormat, bundleOptionalFiles, bundleChecksumAlgorithm, order, all, modelScopeRepo, target, partName)
                 lastDone = repoId
                 _state.value = State()
                 return@withContext result
@@ -166,19 +167,19 @@ class MnnHub(private val repo: ModelRepository) {
         checksumAlgorithm: ChecksumAlgorithm,
         order: List<DownloadSource>,
         remoteFiles: List<TreeEntry>,
+        modelScopeRepo: DownloadSources.MsRepo?,
         target: File,
         partName: String,
     ): LocalModel {
         val part = File(target.parentFile, partName).apply { mkdirs() }
         val manifestEntry = remoteFiles.firstOrNull { it.type == "file" && it.path == manifestName }
             ?: throw IOException("模型仓库缺少 $manifestName")
-        val checksumFile = File(part, manifestName)
-        checksumFile.parentFile?.mkdirs()
+        val checksumFile = bundleTarget(part, manifestName)
         // Always refresh the small checksum index; payload files remain resumable.
         checksumFile.delete()
         HttpDownload.partFile(checksumFile).delete()
         _state.value = _state.value.copy(file = manifestName, totalBytes = manifestEntry.size)
-        fetch(urlsFor(repoId, manifestName, order), checksumFile, manifestEntry.size) { got ->
+        fetch(urlsFor(repoId, manifestName, order, modelScopeRepo), checksumFile, manifestEntry.size) { got ->
             if (tick()) _state.value = _state.value.copy(doneBytes = got)
         }
         if (!checksumFile.isFile || checksumFile.length() != manifestEntry.size) {
@@ -217,12 +218,12 @@ class MnnHub(private val repo: ModelRepository) {
         _state.value = _state.value.copy(totalBytes = total, doneBytes = done)
         for ((path, size, hash) in payload) {
             coroutineContext.ensureActive()
-            val out = File(part, path)
+            val out = bundleTarget(part, path)
             if (out.isFile && out.length() == size && sha256(out).equals(hash, ignoreCase = true)) continue
             if (out.exists()) out.delete()
             _state.value = _state.value.copy(file = path)
             val before = done - (HttpDownload.partFile(out).takeIf { it.exists() }?.length() ?: 0L)
-            fetch(urlsFor(repoId, path, order), out, size, hash) { got ->
+            fetch(urlsFor(repoId, path, order, modelScopeRepo), out, size, hash) { got ->
                 done = before + got
                 if (tick()) _state.value = _state.value.copy(doneBytes = done)
             }
@@ -279,15 +280,16 @@ class MnnHub(private val repo: ModelRepository) {
         return LocalModel(target.name, target.absolutePath, target.length(), format)
     }
 
-    private fun urlsFor(repoId: String, path: String, order: List<DownloadSource>): List<SourceUrl> =
-        DownloadSources.candidates("${DownloadSources.HF}/$repoId/resolve/main/${encodePath(path)}", order)
+    private fun urlsFor(
+        repoId: String, path: String, order: List<DownloadSource>,
+        modelScopeRepo: DownloadSources.MsRepo? = DownloadSources.modelScopeFor(repoId),
+    ): List<SourceUrl> = DownloadSources.candidatesForRepo(repoId, path, order, modelScopeRepo)
 
     /**
      * File list of [repoId] plus the source order to download from. 自动: every source listed in parallel
      * (~6 s each), ranked by response time ([DownloadSources.rank]); a manual choice is tried first.
      */
-    private suspend fun listAll(repoId: String, chosen: DownloadSource, demote: DownloadSource?): Pair<List<DownloadSource>, List<TreeEntry>> {
-        val ms = DownloadSources.modelScopeFor(repoId)
+    private suspend fun listAll(repoId: String, chosen: DownloadSource, demote: DownloadSource?, ms: DownloadSources.MsRepo?): Pair<List<DownloadSource>, List<TreeEntry>> {
         val order = DownloadSources.order(chosen, ms != null, DownloadSources.lastGood, demote)
         val results = kotlinx.coroutines.coroutineScope {
             order.map { src ->
@@ -370,10 +372,11 @@ class MnnHub(private val repo: ModelRepository) {
         spec: BundleSpec,
         source: DownloadSource,
         demote: DownloadSource? = null,
+        modelScopeRepoId: String? = null,
         onDone: suspend (LocalModel) -> Unit,
     ) = startBundle(
         scope, input, spec.manifestPath, spec.requiredFiles.toList(), spec.primaryFile,
-        source, spec.manifestFormat, spec.optionalFiles, spec.checksumAlgorithm, demote, onDone,
+        source, spec.manifestFormat, spec.optionalFiles, spec.checksumAlgorithm, demote, modelScopeRepoId, onDone,
     )
 
     /** Start a checksum-verified multi-file NPU bundle through the same persistent download job. */
@@ -388,13 +391,14 @@ class MnnHub(private val repo: ModelRepository) {
         optionalFiles: Set<String> = emptySet(),
         checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
         demote: DownloadSource? = null,
+        modelScopeRepoId: String? = null,
         onDone: suspend (LocalModel) -> Unit,
     ) {
         if (job?.isActive == true) return
         lastRequest = input to source
-        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, manifestFormat, optionalFiles, checksumAlgorithm, d, onDone) }
+        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, manifestFormat, optionalFiles, checksumAlgorithm, d, modelScopeRepoId, onDone) }
         job = scope.launch {
-            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile, bundleFormat = manifestFormat, bundleOptionalFiles = optionalFiles, bundleChecksumAlgorithm = checksumAlgorithm)) }
+            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile, bundleFormat = manifestFormat, bundleOptionalFiles = optionalFiles, bundleChecksumAlgorithm = checksumAlgorithm, modelScopeRepoId = modelScopeRepoId)) }
             catch (_: Throwable) { /* reported through state */ }
         }
     }

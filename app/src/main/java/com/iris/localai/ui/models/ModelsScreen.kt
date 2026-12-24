@@ -527,6 +527,27 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         startGguf(_search.value.repo ?: return, choice, projector)
     }
 
+    /** Download the complete checksum-indexed NPU bundle discovered in an online GGUF repository. */
+    fun downloadGgufBundle(choice: GgufSearch.Choice) {
+        val hit = _search.value.repo ?: return
+        val bundle = _search.value.files?.bundle ?: return
+        val required = bundle.requiredFiles + choice.parts.map { it.path }
+        val spec = com.iris.localai.data.BundleSpec(
+            manifestPath = bundle.manifestPath,
+            manifestFormat = com.iris.localai.data.ManifestFormat.SHA256SUMS,
+            primaryFile = choice.main.path,
+            requiredFiles = required.toSet(),
+        )
+        if (!c.mnnHub.state.value.active) RecommendedCatalog.lastStarted = "online:" + hit.id
+        c.mnnHub.startBundle(
+            c.scope, hit.id, spec, c.settings.current.downloadSource,
+            modelScopeRepoId = hit.id.takeIf { hit.site == GgufSearch.Site.MS },
+        ) { model ->
+            recordDownload(hit.id, hit.site)
+            if (c.engine.state.value !is EngineState.Ready) c.engine.load(model)
+        }
+    }
+
     private fun startGguf(hit: GgufSearch.RepoHit, choice: GgufSearch.Choice, projector: GgufSearch.GgufFile?) {
         val mainLocal = ModelFiles.sanitizeFileName(choice.main.name)
         val files = choice.parts.map { Triple(it.path, it.size, ModelFiles.sanitizeFileName(it.name)) } +

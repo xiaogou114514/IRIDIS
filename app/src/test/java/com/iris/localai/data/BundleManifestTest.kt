@@ -2,6 +2,8 @@ package com.iris.localai.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import java.io.File
 import org.junit.Test
 
 class BundleManifestTest {
@@ -50,6 +52,17 @@ class BundleManifestTest {
         }
         assertThrows(java.io.IOException::class.java) {
             BundleManifestParser.parse("$hashA  ../escape.bin", ManifestFormat.SHA256SUMS, ChecksumAlgorithm.SHA256)
+        }
+    }
+
+    @Test fun nestedBundleTargetsCreateTheirParentDirectories() {
+        val root = File(System.getProperty("java.io.tmpdir"), "iridis-bundle-${System.nanoTime()}")
+        try {
+            val target = bundleTarget(root, "models/qwen4-les-hexagon.gguf")
+            assertTrue(target.parentFile!!.isDirectory)
+            assertEquals(File(root, "models"), target.parentFile)
+        } finally {
+            root.deleteRecursively()
         }
     }
 

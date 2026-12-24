@@ -96,10 +96,14 @@ object GgufSearch {
         val complete: Boolean get() = main.split?.let { (_, n) -> parts.size == n } ?: true
     }
 
+    data class BundleInfo(val manifestPath: String, val requiredFiles: Set<String>)
+
     data class Files(
         val choices: List<Choice>, val projectors: List<GgufFile>, val license: String? = null, val gated: Boolean = false,
         /** 3.1.1: bytes of the MNN file set (config.json + llm.mnn …), 0 = not an MNN repo. */
         val mnnBytes: Long = 0,
+        /** A checksum-indexed expert bundle discovered from the repository file tree. */
+        val bundle: BundleInfo? = null,
     )
 
     val SPLIT = Regex("-(\\d{5})-of-(\\d{5})\\.gguf$", RegexOption.IGNORE_CASE)
@@ -355,14 +359,34 @@ object GgufSearch {
 
     suspend fun files(hit: RepoHit, chosen: DownloadSource): Files = withContext(Dispatchers.IO) {
         when (hit.site) {
-            Site.MS -> group(parseMsTree(get("${DownloadSources.MS}/api/v1/models/${hit.id}/repo/files?Revision=master&Recursive=true"))).copy(license = hit.license, gated = hit.gated)
+            Site.MS -> {
+                val tree = parseMsTree(get("${DownloadSources.MS}/api/v1/models/${hit.id}/repo/files?Revision=master&Recursive=true"))
+                group(tree).copy(license = hit.license, gated = hit.gated, bundle = detectBundle(tree))
+            }
             Site.HF -> {
                 val hosts = hfHosts(chosen)
                 val (lic, gated) = runCatching { parseHfDetail(firstOk(hosts) { get("$it/api/models/${hit.id}") }) }.getOrDefault(hit.license to hit.gated)
                 val tree = parseHfTree(firstOk(hosts) { get("$it/api/models/${hit.id}/tree/main?recursive=true") })
-                group(tree).copy(license = lic ?: hit.license, gated = gated || hit.gated, mnnBytes = if (hit.mnn) mnnBytes(tree) else 0)
+                group(tree).copy(license = lic ?: hit.license, gated = gated || hit.gated, mnnBytes = if (hit.mnn) mnnBytes(tree) else 0, bundle = detectBundle(tree))
             }
         }
+    }
+
+    /** Detect a portable SHA256SUMS bundle with a nested expert manifest and binary payloads. */
+    fun detectBundle(files: List<Pair<String, Long>>): BundleInfo? {
+        val checksum = files.firstOrNull { it.first == "SHA256SUMS" }?.first ?: return null
+        val expert = files.asSequence()
+            .map { it.first }
+            .filter { it.substringAfterLast('/') == "manifest.json" && '/' in it }
+            .mapNotNull { manifest ->
+                val directory = manifest.substringBeforeLast('/')
+                val payload = files.asSequence().map { it.first }
+                    .filter { it.startsWith("$directory/") && it.substringAfterLast('/').endsWith(".bin", ignoreCase = true) }
+                    .toSet()
+                if (payload.isEmpty()) null else manifest to payload
+            }
+            .firstOrNull() ?: return null
+        return BundleInfo(checksum, expert.second + expert.first)
     }
 
     /** Urls for one file of [hit] (HF: through the download sources incl. 魔搭 when mapped; 魔搭 hit: 魔搭 only). */
@@ -382,7 +406,20 @@ object GgufSearch {
         }
         val p = MnnHub.encodePath(path)
         return when (hit.site) {
-            Site.MS -> listOf(SourceUrl(DownloadSource.MODELSCOPE, modelScopeFileUrl(hit.id, path)))
+            Site.MS -> {
+                val order = DownloadSources.order(chosen, true, null, demote)
+                val candidates = DownloadSources.candidatesForRepo(hit.id, path, order, DownloadSources.MsRepo(hit.id))
+                if (chosen == DownloadSource.AUTO && demote == null) {
+                    val apiFallback = candidates.firstOrNull { it.source == null }
+                    val ranked = DownloadSources.probeOrder(candidates.filter { it.source != null })
+                    buildList {
+                        ranked.forEach { candidate ->
+                            add(candidate)
+                            if (candidate.source == DownloadSource.MODELSCOPE) apiFallback?.let(::add)
+                        }
+                    }
+                } else candidates
+            }
             Site.HF -> DownloadSources.resolve("${DownloadSources.HF}/${hit.id}/resolve/main/$p", chosen, demote)
         }
     }

@@ -155,6 +155,12 @@ internal fun GgufRepoSheet(vm: ModelsViewModel, hubActive: Boolean) {
                                         style = IrisType.caption, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                if (files.bundle != null && files.choices.size == 1) {
+                                    IrisButton("完整 NPU 包", {
+                                        vm.downloadGgufBundle(ch)
+                                        vm.closeRepo()
+                                    }, style = IrisButtonStyle.Text, compact = true, enabled = !hubActive && ch.complete)
+                                }
                                 IrisButton(I18n.s(R.string.settings_f26ef9), {
                                     vm.downloadGguf(ch, if (withVision) projector else null)
                                     vm.closeRepo()
