@@ -362,6 +362,19 @@ class MnnHub(private val repo: ModelRepository) {
         }
     }
 
+    /** Start any declaratively described model bundle through the shared download job. */
+    fun startBundle(
+        scope: kotlinx.coroutines.CoroutineScope,
+        input: String,
+        spec: BundleSpec,
+        source: DownloadSource,
+        demote: DownloadSource? = null,
+        onDone: suspend (LocalModel) -> Unit,
+    ) = startBundle(
+        scope, input, spec.manifestPath, spec.requiredFiles.toList(), spec.primaryFile,
+        source, spec.manifestFormat, spec.optionalFiles, demote, onDone,
+    )
+
     /** Start a checksum-verified multi-file NPU bundle through the same persistent download job. */
     fun startBundle(
         scope: kotlinx.coroutines.CoroutineScope,
