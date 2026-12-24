@@ -1,6 +1,7 @@
 package com.iris.localai
 
 import com.iris.localai.agent.core.AgentContainer
+import com.mobiinfer.demo.MoeMemoryPressure
 import com.iris.localai.agent.gui.android.GuiAgentRunner
 import com.iris.localai.agent.tools.ChatModelYield
 import com.iris.localai.agent.tools.GuiTaskBackend
@@ -309,8 +310,16 @@ class IrisApp : Application() {
         }
     }
 
+    override fun onLowMemory() {
+        super.onLowMemory()
+        MoeMemoryPressure.onLowMemory()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Forward Android process pressure to the bundled MobiInfer MoE owner queue.
+        // The callback only enqueues; native work is serialized off the main thread.
+        MoeMemoryPressure.onTrimMemory(level)
         if (!::container.isInitialized) return // :imagegen / :restart processes have no container
         // The system is under real memory pressure while we are in the background: release the
         // speech models first (cheap to reload); the LLM itself follows the idle-unload policy.
