@@ -69,7 +69,21 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         Log.i(TAG, "Upstream elastic expert resize enabled=$elasticResizeEnabled")
         // Match MobiInfer's default 10.2 GiB budget while reserving OS headroom from total RAM.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
-        val contextLength = config.contextLength.coerceIn(1024, 131072)
+        // Mirror MobiInfer's native low-VMEM safety gate before passing n_ctx to load().
+        // Qwen4 is capped at 32K on low-VMEM HTP devices; otherwise the 16 GB tier
+        // can use the model's 128K context, while 9-12 GB tiers are capped at 64K.
+        val lowVmem = runtime.isLowVmemDevice()
+        val totalRamMb = appManager?.let { manager ->
+            ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem / 1_000_000L
+        } ?: 0L
+        val ramContextCap = when {
+            totalRamMb >= 11_000L -> 131_072
+            totalRamMb >= 9_000L -> 65_536
+            else -> 32_768
+        }
+        val contextCap = minOf(131_072, if (lowVmem) 32_768 else ramContextCap)
+        val contextLength = config.contextLength.coerceIn(1024, contextCap)
+        Log.i(TAG, "Qwen4 context safety: requested=${config.contextLength}, effective=$contextLength, lowVmem=$lowVmem, totalRamMb=$totalRamMb")
         runtime.loadModel(modelFile, experts, memoryBudgetMb = effectiveMemoryBudgetMb(), contextSize = contextLength)
             .getOrElse { throw EngineException("Qwen4 NPU 模型加载失败：${it.message}", it) }
         onProgress(0.88f)
