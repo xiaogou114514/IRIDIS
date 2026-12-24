@@ -44,7 +44,7 @@ object Prompts {
     fun builtin(k: PromptKey): String = when (k) {
         // 3.7.1 第二包（RJ 12-17 22:24：只说「你好」也去读文件）：寒暄 / 一般问题直接答；只有提到文件等或要查资料才用工具。精简去重（8k 小模型）。
         PromptKey.AGENT_RULES ->
-            "- Reply in Chinese, directly and completely; no disclaimers or hedging. Never claim actions you didn't take.\n" +
+            "- Reply in Chinese; never claim actions not taken.\n" +
                 "- Greetings, small talk, general questions: plain text with NO tool block (\"system\" is not a tool).\n" +
                 "- Use a tool only when the user mentions files, the workspace, memory or the knowledge base, or something must be looked up. " +
                 "For files: list / read first; never invent contents or call a folder empty without listing it.\n" +

@@ -535,7 +535,7 @@ object WebTool : SuspendTool {
     override val name = "web"
     override val label = "联网"
     override val description = "搜索网页或新闻；给链接就读那一页；加 save 把文件下载到工作区"
-    override val promptLine = "web(query?, url?, save?): query = search web/news; url = read the page; url + save = download into the workspace (save = folder or path)"
+    override val promptLine = "web(query?, url?, save?): search web/news, read a URL, or download it to the workspace"
     override val risk = ToolRisk.NETWORK
     override val defaultPermission: Permission = Permission.ALLOW
     const val MAX_DOWNLOAD = 200L * 1024 * 1024

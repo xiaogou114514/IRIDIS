@@ -89,23 +89,30 @@ object AgentPrompt {
         val tools = tools.distinct().sortedBy { t -> TOOL_ORDER.indexOf(t.name).let { if (it < 0) Int.MAX_VALUE else it } }
         append("You are IRIS, an AI agent on the user's Android phone.\n\n")
 
-        append("# Rules\n")
-        // 3.0：规则三行可在 设置 › 提示词 改写（默认逐字不变）
-        append(com.iris.localai.prompts.Prompts.get(com.iris.localai.prompts.PromptKey.AGENT_RULES).trimEnd()).append('\n')
-        // "then report their findings" was lost in the 2.1.6 trim ("When done, answer briefly
-        // with what you did"): small models ended a news search with "已搜索" or nothing at all.
-        if (askFirst) append(com.iris.localai.prompts.Prompts.get(com.iris.localai.prompts.PromptKey.AGENT_ASK_FIRST)).append('\n')
-        append('\n')
-
-        append("# Tool calls\n")
-        append("Call one tool, then wait:\n")
-        // 3.7.1：示例用真实工具名和真实参数（实测 2B 会照抄「工具名 / 参数」占位，照抄真实调用至少能跑）
-        val ex = example(tools)
-        append(callBlock(ex.first, ex.second, style)).append('\n')
-        append("- One call per reply; valid JSON. Never write <tool_response>.\n")
-        append("- Use only listed names; answer tool questions in words.\n")
-        // 3.7.1 第二包（RJ 12-17 22:24：只说「你好」也去读工作区文件）：示例旁边放一条不调用的反例
-        append("- No tool needed for greetings or general questions.\n\n")
+        // A single enabled tool needs a smaller prefill; keep safety rules and a real call example.
+        val compactSingle = tools.size == 1 && !com.iris.localai.prompts.Prompts.isCustom(com.iris.localai.prompts.PromptKey.AGENT_RULES)
+        if (compactSingle) {
+            append("# Rules\n")
+            append("Reply in Chinese; never claim actions not taken.\n")
+            append("Greetings, small talk, general questions: plain text with NO tool block.\n")
+            append("Use a tool only when the user mentions files, the workspace, memory or the knowledge base, or something must be looked up. For files: list / read first; never invent contents.\n\n")
+            append("# Tool calls\n")
+            val ex = example(tools)
+            append(callBlock(ex.first, ex.second, style)).append('\n')
+            append("One valid JSON call per reply; then wait. No tool for greetings.\n\n")
+        } else {
+            append("# Rules\n")
+            append(com.iris.localai.prompts.Prompts.get(com.iris.localai.prompts.PromptKey.AGENT_RULES).trimEnd()).append('\n')
+            if (askFirst) append(com.iris.localai.prompts.Prompts.get(com.iris.localai.prompts.PromptKey.AGENT_ASK_FIRST)).append('\n')
+            append('\n')
+            append("# Tool calls\n")
+            append("Call one tool, then wait:\n")
+            val ex = example(tools)
+            append(callBlock(ex.first, ex.second, style)).append('\n')
+            append("- One call per reply; valid JSON. Never write <tool_response>.\n")
+            append("- Use only listed names; answer tool questions in words.\n")
+            append("- 你好 → 你好！有什么可以帮你？（不调用工具）\n\n")
+        }
 
         if (tools.isNotEmpty()) {
             // grouped, one shared hint per group. Group order and tool order are fixed
@@ -142,7 +149,7 @@ object AgentPrompt {
             append("# Tools\nNo tools are enabled; answer in plain text.\n")
         }
         // 3.7.1 第二包（RJ 12-17：「今日新闻」把几个月前的旧闻当今天的）：一行当前日期
-        today?.let { append('\n').append(todayLine(it)).append('\n') }
+        if (!compactSingle || tools.any { it.group == ToolGroup.WEB || it.promptLine.contains("time?") }) today?.let { append('\n').append(todayLine(it)).append('\n') }
         // 3.7.1 第二包：原 # Workspace 段与 Files 组说明重复，并进 ToolGroup.FILES.hint；文件名清单由 WorkspaceNotes 接在系统提示末尾
         if (planFirst && tools.any { it.name == PlanTool.name }) {
             append("\n# Plan mode\n- For a task with several steps: first call plan(action: set, steps: [...]), then show the plan in one short reply and ask the user to confirm. Start only after the user agrees.\n")
@@ -202,7 +209,7 @@ object AgentPrompt {
     }
 
     const val MAX_SKILLS_LISTED = 8
-    const val SKILL_DESC_MAX = 36
+    const val SKILL_DESC_MAX = 14
     /** how phone / schedule take a time (stated once in the tools header). */
     const val TIME_FORMAT = "\"[yyyy-MM-dd ]HH:mm\""
     private val TOOL_ORDER: List<String> by lazy { (AgentTools.all + AgentTools.onDemand).map { it.name } }

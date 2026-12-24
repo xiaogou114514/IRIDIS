@@ -24,7 +24,7 @@ import java.util.Locale
  * instead of repeating the same advice in every tool line (keeps the prompt small as tools grow).
  */
 enum class ToolGroup(val title: String, val label: String, val hint: String) {
-    FILES("Files", "文件", "paths relative to the workspace; config/ is read-only (memory: change only with memory, knowledge, characters, skills); read before edit"),
+    FILES("Files", "文件", "workspace paths; config/ is read-only; use matching tools for memory/knowledge/skills; read before edit"),
     WEB("Web", "联网", "you are online; never say you have no internet"),
     PHONE("Phone", "手机", "asks user first"),
     TASKS("Tasks", "定时", ""),
@@ -498,7 +498,7 @@ object GenerateImageTool : SuspendTool {
     override val label = "生图"
     override val description = "用本机模型生成或修改图片（约 1 分钟），保存到工作区 images/"
     // negative_prompt, seed, strength, width, height, steps, cfg are accepted but not advertised (prompt budget).
-    override val promptLine = "generate_image(prompt, image?): on-device picture; omit image for a new picture; image ONLY to edit an existing file the user attached or named; list_tags=true returns the prompt tag library"
+    override val promptLine = "generate_image(prompt, image?, list_tags?): create a picture; image edits an existing user-named file; list_tags lists styles"
     /** 角色卡: the card's image style, put in front of the prompt in that card's chats ("" = none). */
     @Volatile var imageStyle: String = ""
     fun withStyle(p: Parsed, style: String): Parsed =
