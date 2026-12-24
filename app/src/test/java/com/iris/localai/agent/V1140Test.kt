@@ -59,7 +59,7 @@ class V1140Test {
         val lazy = AgentPrompt.build(tools, lazy = true)
         assertTrue(full.contains("phone("))
         assertFalse(lazy.contains("phone("))
-        assertTrue(lazy, lazy.contains("## More (call activate(group) first)") && lazy.contains("phone: phone"))
+        assertTrue(lazy, lazy.contains("## More (activate first)") && lazy.contains("phone: phone"))
         assertFalse("activate is not listed without lazy groups", full.contains("activate("))
         assertTrue(TokenEstimator.estimate(lazy) < TokenEstimator.estimate(full))
         assertTrue("≈ ${TokenEstimator.estimate(lazy)}", TokenEstimator.estimate(lazy) <= 700)
