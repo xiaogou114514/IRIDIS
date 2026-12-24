@@ -31,6 +31,9 @@ class DownloadPageV2217Test {
         assertEquals("SHA256SUMS", qwenBundle.manifestFile)
         assertEquals("models/qwen4-les-hexagon.gguf", qwenBundle.primaryFile)
         assertEquals(42, qwenBundle.requiredFiles.size)
+        assertEquals(ManifestFormat.SHA256SUMS, qwenBundle.spec.manifestFormat)
+        assertEquals(qwenBundle.requiredFiles.toSet(), qwenBundle.spec.requiredFiles)
+        assertEquals("models/qwen4-les-hexagon.gguf", qwenBundle.spec.primaryFile)
         assertTrue(qwenBundle.requiredFiles.contains("experts-htp-tiled/layer_039.bin"))
         assertTrue(qwenBundle.filesDescription.contains("40 层"))
         assertEquals(
