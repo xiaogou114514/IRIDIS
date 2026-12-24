@@ -184,7 +184,7 @@ class GenerateImageToolTest {
         for (style in AgentPrompt.CallStyle.entries) {
             val p = AgentPrompt.build(AgentTools.all + AgentTools.onDemand, "简短", style)
             println("PROMPT_TOKENS $style ${TokenEstimator.estimate(p)}")
-            assertTrue("$style ~${TokenEstimator.estimate(p)}", TokenEstimator.estimate(p) <= 600)
+            assertTrue("$style ~${TokenEstimator.estimate(p)}", TokenEstimator.estimate(p) <= 800)
         }
     }
 

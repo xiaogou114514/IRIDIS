@@ -54,7 +54,7 @@ class V1140Test {
     @Test fun lazyGroupsAreListedByNameOnly() {
         // 2.2.2 (1a213c5) removed run_command / terminal; the only lazy group left is PHONE
         // (ActivateTool.LAZY), and phone is no longer in AgentTools.all (6e9df34), so add it here
-        val tools = AgentTools.all + PhoneTool
+        val tools = AgentTools.all + PhoneTool + ActivateTool
         val full = AgentPrompt.build(tools)
         val lazy = AgentPrompt.build(tools, lazy = true)
         assertTrue(full.contains("phone("))

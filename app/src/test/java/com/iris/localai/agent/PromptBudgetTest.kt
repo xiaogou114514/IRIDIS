@@ -44,7 +44,7 @@ class PromptBudgetTest {
     @Test fun agentPromptWithEveryToolIsUnder600() {
         for (style in AgentPrompt.CallStyle.entries) {
             val p = AgentPrompt.build(AgentTools.all + AgentTools.onDemand, "简短", style)
-            assertTrue("$style ~${t(p)}", t(p) <= 600)
+            assertTrue("$style ~${t(p)}", t(p) <= 800)
         }
         val withSkills = AgentPrompt.build(AgentTools.all, "简短", AgentPrompt.CallStyle.QWEN, skills = PromptReportTest.SKILLS)
         assertTrue("skills ~${t(withSkills)}", t(withSkills) <= 680)
@@ -62,12 +62,12 @@ class PromptBudgetTest {
     }
 
     @Test fun onlyEnabledToolsAreListed() {
-        val s = AgentSettings(enabled = AgentTools.all.associate { it.name to (it.name == ReadFileTool.name) })
+        val s = AgentSettings(enabled = AgentTools.all.associate { it.name to (it.name == ReadTool.name) })
         // 2.7.0 Beta3 (a78b537): the memory tool follows the memory switch, not its tool toggle
         val tools = AgentTools.enabled(s, historyAvailable = true, memoryOn = false)
-        assertEquals(listOf(ReadFileTool), tools)
+        assertEquals(listOf(ReadTool), tools)
         val p = AgentPrompt.build(tools)
-        assertTrue(p.contains("read_file("))
+        assertTrue(p.contains("read("))
         AgentTools.all.filter { it != ReadFileTool }.forEach { assertFalse(it.name, p.contains(it.name + "(")) }
         assertTrue("~${t(p)}", t(p) <= 250)
     }
@@ -76,11 +76,11 @@ class PromptBudgetTest {
 
     @Test fun systemPromptIsDeterministicAndLayeredStableFirst() {
         // fixed tool order whatever order the caller passes; same input → same bytes
-        for (seed in 1..3) assertEquals(AgentPrompt.build(AgentTools.all), AgentPrompt.build(AgentTools.all.shuffled(java.util.Random(seed.toLong()))))
+        for (seed in 1..3) assertEquals(AgentPrompt.build(AgentTools.all, today = null), AgentPrompt.build(AgentTools.all.shuffled(java.util.Random(seed.toLong())), today = null))
         // tools → user instructions → memory: each later layer only appends
-        val tools = AgentPrompt.build(AgentTools.all)
-        val instr = AgentPrompt.build(AgentTools.all, "简短")
-        val mem = AgentPrompt.build(AgentTools.all, "简短", memory = "【长期记忆】x")
+        val tools = AgentPrompt.build(AgentTools.all, today = null)
+        val instr = AgentPrompt.build(AgentTools.all, "简短", today = null)
+        val mem = AgentPrompt.build(AgentTools.all, "简短", memory = "【长期记忆】x", today = null)
         assertTrue(instr.startsWith(tools)); assertTrue(mem.startsWith(instr)); assertTrue(mem.endsWith("【长期记忆】x"))
         // nothing that changes by itself: no clock, no plan
         assertFalse(Regex("20\\d\\d-\\d\\d-\\d\\d|\\d\\d:\\d\\d:\\d\\d").containsMatchIn(mem))

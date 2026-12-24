@@ -88,8 +88,8 @@ class V1102Test {
         val lower = b.indexOf("lowerEnd.forEach")
         assertTrue(field in 1 until lower)
         // 智能体 + 技能 (2.2) pills + 思考 (ThinkPill); 3.5.4 no speed chip in the composer
-        assertEquals(2, Regex("ComposerPill\\(").findAll(b).count())
-        assertEquals(1, Regex("ThinkPill\\(").findAll(b).count())
+        assertTrue(b.contains("HomeItem.AGENT -> ComposerPill(") && b.contains("HomeItem.SKILLS -> ComposerPill("))
+        assertTrue(b.contains("HomeItem.THINK -> ThinkPill("))
         assertEquals(0, Regex("SpeedChip\\(").findAll(b).count())
     }
 

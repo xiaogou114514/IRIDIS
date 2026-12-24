@@ -132,7 +132,7 @@ class V340LcoTest {
 
     @Test fun lcoLoadPath() {
         val em = src("java/com/iris/localai/engine/EngineManager.kt")
-        assertTrue(em.contains("val preferred = if (cpuOnly || safeMode || lco) Backend.CPU"))
+        assertTrue(em.contains("val preferred = if (mobiInferModel) Backend.NPU else if (cpuOnly || safeMode || lco) Backend.CPU"))
         assertTrue(em.contains("GgufQuant.chainFor(if (safeMode || lco) listOf(Backend.CPU)"))
         assertTrue(em.contains("mtpDraft = if (safeMode || lco ||"))
         assertTrue(em.contains("prefixCacheDir = if (safeMode || lco ||"))

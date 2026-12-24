@@ -146,7 +146,7 @@ class V1120Test {
         val p = AgentPrompt.build(AgentTools.all)
         assertTrue("≈ ${TokenEstimator.estimate(p)}", TokenEstimator.estimate(p) <= 800)
         // move_file was removed in 2.2.13 (dba9946); write_file / plan remain
-        assertTrue(p.contains("write_file(") && p.contains("plan("))
+        assertTrue(p.contains("write(") && p.contains("plan("))
     }
 
     @Test fun stepFoldAndAdaptive() {

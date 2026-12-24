@@ -327,7 +327,7 @@ class V190Test {
         val defaults = AgentTools.all.filter { AgentSettings().isEnabled(it) }
         val p = AgentPrompt.build(defaults, "回答尽量简短")
         assertFalse(p.contains("browser("))
-        assertTrue(p.contains("read_file(")); assertTrue(p.contains("```tool")); assertTrue(p.endsWith("回答尽量简短"))
+        assertTrue(p.contains("read(")); assertTrue(p.contains("```tool")); assertTrue(p.endsWith("回答尽量简短"))
         assertTrue(p.contains("Chinese"))
     }
 
@@ -366,10 +366,10 @@ class V190Test {
         // list_dir / datetime were removed in 2.2.13 (dba9946): calculator is the first step now
         val m = FakeModel(fence("calculator", "{\"expression\": \"1+1\"}"), "<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}</tool_call>", "文件里写着：内容A")
         val cb = Recorder()
-        val o = loop(m, cb).run(base)
+        val o = loop(m, cb, AgentSettings(enabled = mapOf("calculator" to true))).run(base)
         assertEquals(AgentStop.DONE, o.stop)
         assertEquals("文件里写着：内容A", o.finalText)
-        assertEquals(listOf("calculator", "read_file"), o.steps.map { it.tool })
+        assertEquals(listOf("calculator", "read"), o.steps.map { it.tool })
         assertTrue(o.steps.all { it.status == StepStatus.OK })
         assertTrue(cb.asked.isEmpty()) // reads are allowed without asking
         val last = m.seen.last()
@@ -384,7 +384,7 @@ class V190Test {
         val write = fence("write_file", "{\"path\": \"w.txt\", \"content\": \"x\"}")
         val denied = Recorder(UserDecision.DENY)
         val o1 = loop(FakeModel(write, "好的，没有写入。"), denied).run(base)
-        assertEquals(listOf("write_file"), denied.asked)
+        assertEquals(listOf("write"), denied.asked)
         assertEquals(StepStatus.DENIED, o1.steps.single().status)
         assertFalse(File(sandbox.root, "w.txt").exists())
 
@@ -399,7 +399,7 @@ class V190Test {
         assertEquals(1, always.always)
 
         // DENY in the settings: never asks, never runs
-        val cfg = AgentSettings(permissions = mapOf("write_file" to "DENY"))
+        val cfg = AgentSettings(permissions = mapOf("write" to "DENY"))
         val cb = Recorder()
         val o3 = loop(FakeModel(fence("write_file", "{\"path\": \"z.txt\", \"content\": \"x\"}"), "无法写入。"), cb, cfg).run(base)
         assertTrue(cb.asked.isEmpty())
@@ -409,7 +409,7 @@ class V190Test {
 
     @Test fun malformedCallIsRetriedOnceThenGivesUp() = runTest {
         val m = FakeModel("```tool\nread a.txt\n```", fence("calculator", "{\"expression\": \"1+1\"}"), "现在是晚上。")
-        val o = loop(m, Recorder()).run(base)
+        val o = loop(m, Recorder(), AgentSettings(enabled = mapOf("calculator" to true))).run(base)
         assertEquals(AgentStop.DONE, o.stop)
         // 2.7.x: attempt 1 stays as a folded 格式错误 card (AgentLoop "attempt 1 is kept") instead of a silent retry
         assertEquals(listOf(AgentLoop.FORMAT_ERROR, "calculator"), o.steps.map { it.tool })
@@ -421,11 +421,11 @@ class V190Test {
 
     @Test fun unknownDisabledAndFailingToolsAreErrorsNotCrashes() = runTest {
         val m = FakeModel(fence("bash", "{\"cmd\": \"rm -rf /\"}"), fence("web_fetch", "{\"url\": \"https://x\"}"), fence("read_file", "{\"path\": \"../etc/passwd\"}"), "结束")
-        val o = loop(m, Recorder()).run(base)
+        val o = loop(m, Recorder(), AgentSettings(enabled = mapOf("calculator" to true))).run(base)
         assertEquals(AgentStop.DONE, o.stop)
         // 1.10.4: the unknown "bash" call gets a silent retry hint instead of a step card.
         assertTrue(m.seen[1].last().content.contains("no tool \"bash\""))
-        assertEquals(listOf("web_fetch", "read_file"), o.steps.map { it.tool })
+        assertEquals(listOf("web", "read"), o.steps.map { it.tool })
         assertEquals(StepStatus.ERROR, o.steps[1].status)
         assertTrue(o.steps[1].detail.contains(".."))
     }
@@ -433,7 +433,7 @@ class V190Test {
     @Test fun stepLimitStopsTheLoopWithASummaryTurn() = runTest {
         val calls = Array(4) { fence("calculator", "{\"expression\": \"1+$it\"}") }
         val m = FakeModel(*calls, "已完成 3 步，剩下的请稍后再试。")
-        val o = loop(m, Recorder(), maxSteps = 3).run(base)
+        val o = loop(m, Recorder(), AgentSettings(enabled = mapOf("calculator" to true)), maxSteps = 3).run(base)
         assertEquals(AgentStop.MAX_STEPS, o.stop)
         assertEquals(3, o.steps.size)
         assertEquals(AgentPrompt.STEP_LIMIT, m.seen.last().last().content)

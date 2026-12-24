@@ -183,7 +183,7 @@ class ModelConfigMergeTest {
         assertEquals(1f, o.topP)
         assertEquals(2, o.kvCacheType)
         assertNull(o.backend)
-        assertEquals(-1, o.seed)
+        assertNull(o.seed)
         assertTrue(ModelOverrides().isEmpty)
     }
 

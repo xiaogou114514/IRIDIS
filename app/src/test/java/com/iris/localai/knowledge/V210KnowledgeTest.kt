@@ -213,7 +213,7 @@ class V210KnowledgeTest {
         assertFalse(withKb.contains(KbSearchTool))
         // the default prompt (按需载入 on) with every tool and the knowledge base
         val p = AgentPrompt.build(withKb, style = AgentPrompt.CallStyle.QWEN, lazy = s.lazyTools)
-        assertTrue(p.contains("search_local(query)") && p.contains("knowledge folder"))
+        assertTrue(p.contains("list(") && p.contains("knowledge"))
         assertTrue("prompt ~${TokenEstimator.estimate(p)}", TokenEstimator.estimate(p) <= 800)
         assertTrue(KbSearchTool.promptLine.length <= 60)
     }

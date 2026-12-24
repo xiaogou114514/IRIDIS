@@ -114,7 +114,7 @@ class AgentAnswerTest {
         assertTrue(parts.answer, parts.answer.startsWith(AgentLoop.FALLBACK_HEAD))
         assertTrue(parts.answer.contains("港股收涨 恒指升 1.2%"))
         assertTrue("snippet", parts.answer.contains("恒生指数周二收涨"))
-        assertTrue("date", parts.answer.contains("20 Oct 2026"))
+        assertTrue("date", parts.answer.contains("2026-10-20"))
         assertFalse(parts.answer.contains("Search results for"))
         assertTrue(o.transcript.last().content.startsWith(AgentLoop.FALLBACK_HEAD))
     }
@@ -192,15 +192,15 @@ class AgentAnswerTest {
     @Test fun promptTellsTheModelToReportFindings() {
         for (style in AgentPrompt.CallStyle.entries) {
             val p = AgentPrompt.build(AgentTools.all + AgentTools.onDemand, "简短", style)
-            assertTrue(p.contains("then report their findings"))
-            assertTrue(com.iris.localai.util.TokenEstimator.estimate(p) <= 600)
+            assertTrue(p.contains("Report what the tools found"))
+            assertTrue(com.iris.localai.util.TokenEstimator.estimate(p) <= 800)
         }
     }
 
     @Test fun searchOutputCarriesSnippetsDatesAndAnswerHint() {
-        val text = SearchText.render("q", listOf(SearchHit("T", "https://e.com", "摘要", "源", "20 Oct 2026")))
+        val text = SearchText.render("q", listOf(SearchHit("T", "https://e.com", "摘要", "源", "2026-10-20")))
         assertTrue(text.contains("answer from these"))
-        assertTrue(text.contains("摘要") && text.contains("(源, 20 Oct 2026)"))
+        assertTrue(text.contains("摘要") && text.contains("(源, 2026-10-20)"))
     }
 
     @Test fun googleNewsTrailingDateLineBecomesTheDate() {

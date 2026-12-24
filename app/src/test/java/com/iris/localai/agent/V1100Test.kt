@@ -368,7 +368,7 @@ class V1100Test {
         val all = AgentPrompt.build(AgentTools.all)
         assertTrue("prompt ≈ ${TokenEstimator.estimate(all)} tokens", TokenEstimator.estimate(all) <= 800)
         // 2.2.2 (6e9df34): recall is folded into search_local (recall stays a legacy name)
-        assertTrue(all.contains("search_local(")); assertTrue(all.contains("memory(")); assertTrue(all.contains("use recall"))
+        assertTrue(all.contains("list(")); assertTrue(all.contains("memory(")); assertTrue(all.contains("use recall"))
         val without = AgentPrompt.build(AgentTools.all.filter { it.name != "memory" && it.name != "recall" })
         assertFalse(without.contains("memory(")); assertFalse(without.contains("use recall"))
         assertEquals("回忆", com.iris.localai.ui.agent.StepText.label("recall"))
@@ -564,7 +564,7 @@ class V1100Test {
             listOf(PromptMessage(PromptMessage.SYSTEM, "sys"), PromptMessage(PromptMessage.USER, "之前说的迁移方案是什么？记下来")),
         )
         assertEquals(AgentStop.DONE, o.stop)
-        assertEquals(listOf("search_local", "memory"), o.steps.map { it.tool })
+        assertEquals(listOf("list", "memory"), o.steps.map { it.tool })
         assertTrue(o.steps.all { it.status == StepStatus.OK })
         assertEquals(listOf("memory"), cb.asked) // recall = allow, memory = ask
         assertEquals(1, cb.memoryChanged)
