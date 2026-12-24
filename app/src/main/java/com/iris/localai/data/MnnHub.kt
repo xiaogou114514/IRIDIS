@@ -74,7 +74,7 @@ class MnnHub(private val repo: ModelRepository) {
         lastTick = now; return true
     }
 
-    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null, bundleFormat: ManifestFormat = ManifestFormat.SHA256SUMS, bundleOptionalFiles: Set<String> = emptySet()): LocalModel = withContext(Dispatchers.IO) {
+    suspend fun download(input: String, source: DownloadSource, demote: DownloadSource? = null, file: String? = null, bundleManifest: String? = null, bundleRequiredFiles: List<String> = emptyList(), bundlePrimaryFile: String? = null, bundleFormat: ManifestFormat = ManifestFormat.SHA256SUMS, bundleOptionalFiles: Set<String> = emptySet(), bundleChecksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256): LocalModel = withContext(Dispatchers.IO) {
         val repoId = MnnModels.parseRepoId(input) ?: throw IOException(I18n.s(R.string.data_81c8d3))
         val name = ModelFiles.sanitizeFileName(repoId.substringAfter('/'))
         val modelsDir = repo.modelsDir // resolved once: shared Download/IRIDIS/models when available
@@ -90,7 +90,7 @@ class MnnHub(private val repo: ModelRepository) {
             val (order, all) = listAll(repoId, source, demote)
             sources = order
             if (bundleManifest != null) {
-                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), bundleFormat, bundleOptionalFiles, order, all, target, partName)
+                val result = downloadChecksumBundle(repoId, bundleManifest, bundleRequiredFiles, bundlePrimaryFile ?: throw IOException("模型包未声明主模型文件"), bundleFormat, bundleOptionalFiles, bundleChecksumAlgorithm, order, all, target, partName)
                 lastDone = repoId
                 _state.value = State()
                 return@withContext result
@@ -163,6 +163,7 @@ class MnnHub(private val repo: ModelRepository) {
         primaryFile: String,
         manifestFormat: ManifestFormat,
         optionalFiles: Set<String>,
+        checksumAlgorithm: ChecksumAlgorithm,
         order: List<DownloadSource>,
         remoteFiles: List<TreeEntry>,
         target: File,
@@ -184,7 +185,7 @@ class MnnHub(private val repo: ModelRepository) {
             throw IOException("模型校验清单下载不完整")
         }
 
-        val entries = BundleManifestParser.parse(checksumFile.readText(), manifestFormat, ChecksumAlgorithm.SHA256)
+        val entries = BundleManifestParser.parse(checksumFile.readText(), manifestFormat, checksumAlgorithm)
         if (requiredFiles.isEmpty()) throw IOException("模型包没有声明必需文件")
         if (primaryFile !in requiredFiles) throw IOException("主模型文件必须列入必需文件")
         (requiredFiles + optionalFiles + primaryFile + manifestName).forEach { path ->
@@ -372,7 +373,7 @@ class MnnHub(private val repo: ModelRepository) {
         onDone: suspend (LocalModel) -> Unit,
     ) = startBundle(
         scope, input, spec.manifestPath, spec.requiredFiles.toList(), spec.primaryFile,
-        source, spec.manifestFormat, spec.optionalFiles, demote, onDone,
+        source, spec.manifestFormat, spec.optionalFiles, spec.checksumAlgorithm, demote, onDone,
     )
 
     /** Start a checksum-verified multi-file NPU bundle through the same persistent download job. */
@@ -385,14 +386,15 @@ class MnnHub(private val repo: ModelRepository) {
         source: DownloadSource,
         manifestFormat: ManifestFormat = ManifestFormat.SHA256SUMS,
         optionalFiles: Set<String> = emptySet(),
+        checksumAlgorithm: ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
         demote: DownloadSource? = null,
         onDone: suspend (LocalModel) -> Unit,
     ) {
         if (job?.isActive == true) return
         lastRequest = input to source
-        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, manifestFormat, optionalFiles, d, onDone) }
+        retry = { d -> startBundle(scope, input, manifestFile, requiredFiles, primaryFile, source, manifestFormat, optionalFiles, checksumAlgorithm, d, onDone) }
         job = scope.launch {
-            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile, bundleFormat = manifestFormat, bundleOptionalFiles = optionalFiles)) }
+            try { onDone(download(input, source, demote, bundleManifest = manifestFile, bundleRequiredFiles = requiredFiles, bundlePrimaryFile = primaryFile, bundleFormat = manifestFormat, bundleOptionalFiles = optionalFiles, bundleChecksumAlgorithm = checksumAlgorithm)) }
             catch (_: Throwable) { /* reported through state */ }
         }
     }
