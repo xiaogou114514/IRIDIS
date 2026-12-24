@@ -1,6 +1,7 @@
 package com.iris.localai.engine
 
 import android.app.ActivityManager
+import android.os.Build
 import android.content.Context
 import android.util.Log
 import com.iris.localai.data.LocalModel
@@ -59,6 +60,13 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         }
 
         onProgress(0.08f)
+        // MobiInfer v0.5.11 enables elastic expert allocation by default on non-Xiaomi
+        // devices. Set this BEFORE load(): it changes the HTP allocation path itself.
+        val elasticResizeEnabled = isElasticResizeEnabledByUpstreamDefault()
+        runtime.configureElasticResize(elasticResizeEnabled).getOrElse {
+            throw EngineException("MobiInfer 弹性专家内存管理初始化失败：${it.message}", it)
+        }
+        Log.i(TAG, "Upstream elastic expert resize enabled=$elasticResizeEnabled")
         // Match MobiInfer's default 10.2 GiB budget while reserving OS headroom from total RAM.
         // The native runtime still performs its own physical-memory and HTP-VMEM planning.
         val contextLength = config.contextLength.coerceIn(1024, 131072)
@@ -204,6 +212,18 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         private const val EXPERT_MANIFEST_SHA256 = "2e1c1fdb8d4669b89460f1fede0e4452d573143ac3cad8787d589a41f522dffc"
         private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
         private const val TAG = "IrisMobiInfer"
+
+        /**
+         * Mirrors ModelPrefsStore.defaultElasticResizeEnabled() in MobiInfer v0.5.11:
+         * enabled by default except Xiaomi/Redmi/POCO/Black Shark devices.
+         */
+        private fun isElasticResizeEnabledByUpstreamDefault(): Boolean {
+            val manufacturer = Build.MANUFACTURER.orEmpty().trim().lowercase()
+            val brand = Build.BRAND.orEmpty().trim().lowercase()
+            val xiaomiFamily = manufacturer in setOf("xiaomi", "blackshark") ||
+                brand in setOf("xiaomi", "redmi", "poco", "blackshark")
+            return !xiaomiFamily
+        }
 
         fun matches(model: LocalModel): Boolean {
             if (!model.fileName.equals("qwen4-les-hexagon.gguf", ignoreCase = true)) return false
