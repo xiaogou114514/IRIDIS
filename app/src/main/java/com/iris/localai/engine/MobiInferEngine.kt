@@ -74,7 +74,9 @@ class MobiInferEngine(context: Context) : InferenceEngine {
         // can use the model's 128K context, while 9-12 GB tiers are capped at 64K.
         val lowVmem = runtime.isLowVmemDevice()
         val totalRamMb = appManager?.let { manager ->
-            ActivityManager.MemoryInfo().also(manager::getMemoryInfo).totalMem / 1_000_000L
+            val memoryInfo = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(memoryInfo)
+            memoryInfo.totalMem / 1_000_000L
         } ?: 0L
         val ramContextCap = when {
             totalRamMb >= 11_000L -> 131_072
