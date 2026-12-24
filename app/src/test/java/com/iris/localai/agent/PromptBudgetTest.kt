@@ -7,6 +7,7 @@ import com.iris.localai.agent.tools.Plan
 import com.iris.localai.agent.tools.PlanStore
 import com.iris.localai.agent.tools.PlanTool
 import com.iris.localai.agent.tools.ReadFileTool
+import com.iris.localai.agent.tools.ReadTool
 import com.iris.localai.agent.tools.ToolEnv
 import com.iris.localai.agent.workspace.UndoStore
 import com.iris.localai.agent.workspace.WorkspaceSandbox
