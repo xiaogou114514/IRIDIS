@@ -232,7 +232,7 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
                 }
             }
         } catch (t: Throwable) {
-            pressureController.onInferenceFinished()
+            finishInferenceAsync()
             throw t
         }
     }
