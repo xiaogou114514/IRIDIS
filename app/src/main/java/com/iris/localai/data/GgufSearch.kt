@@ -367,7 +367,11 @@ object GgufSearch {
 
     /** Urls for one file of [hit] (HF: through the download sources incl. 魔搭 when mapped; 魔搭 hit: 魔搭 only). */
     /** 同一次下载里取另一个 HF 仓库的文件（如投影在非 i1 仓库），路径写作 "hf-repo:<owner/name>::<file>"。 */
-    /** ModelScope official file API: returns a signed redirect and supports Range/resume. */\n    fun modelScopeFileUrl(repoId: String, path: String): String =\n        "${DownloadSources.MS}/api/v1/models/$repoId/repo?Revision=master&FilePath=${URLEncoder.encode(path, "UTF-8")}"\n\n    private const val CROSS = "hf-repo:"
+    /** ModelScope official file API: returns a signed redirect and supports Range/resume. */
+    fun modelScopeFileUrl(repoId: String, path: String): String =
+        "${DownloadSources.MS}/api/v1/models/$repoId/repo?Revision=master&FilePath=${URLEncoder.encode(path, "UTF-8")}"
+
+    private const val CROSS = "hf-repo:"
     fun crossRepoPath(repoId: String, file: String): String = "$CROSS$repoId::$file"
 
     suspend fun urls(hit: RepoHit, path: String, chosen: DownloadSource, demote: DownloadSource? = null): List<SourceUrl> {
