@@ -13,10 +13,23 @@ grep -Fxq 'abi=arm64-v8a' "$BUNDLE/VERSION"
 (cd "$LIBDIR" && sha256sum --check ../SHA256SUMS)
 for lib in "$LIBDIR"/*.so; do
   header="$(readelf -h "$lib")"
-  printf '%s\n' "$header" | grep -F 'AArch64' >/dev/null || {
-    echo "Unexpected ABI in $lib" >&2
-    exit 1
-  }
+  machine="$(printf '%s\n' "$header" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')"
+  case "$(basename "$lib")" in
+    libggml-htp-*.so)
+      # HTP kernels are DSP-side ELF objects (Qualcomm Hexagon), although
+      # Android packages them beside AArch64 host libraries.
+      if ! grep -qi 'Hexagon' <<<"$machine"; then
+        echo "Expected a Qualcomm Hexagon DSP object in $lib, got: $machine" >&2
+        exit 1
+      fi
+      ;;
+    *)
+      if ! grep -qi 'AArch64' <<<"$machine"; then
+        echo "Expected an AArch64 Android library in $lib, got: $machine" >&2
+        exit 1
+      fi
+      ;;
+  esac
 done
 NM="$(command -v llvm-nm || command -v nm)"
 EXPORTED_SYMBOLS="$("$NM" -D --defined-only "$LIBDIR/libmobiinfer.so")"
