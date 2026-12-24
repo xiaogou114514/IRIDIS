@@ -93,5 +93,5 @@ object BundleManifestParser {
 
 /** Reject absolute paths, traversal, empty segments, and platform-specific separators. */
 internal fun String.isSafeBundlePath(): Boolean =
-    isNotBlank() && !startsWith('/') && '\\\\' !in this &&
+    isNotBlank() && !startsWith('/') && '\\' !in this &&
         split('/').none { it.isEmpty() || it == "." || it == ".." }
