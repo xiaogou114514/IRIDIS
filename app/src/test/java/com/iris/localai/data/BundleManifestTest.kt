@@ -10,7 +10,7 @@ class BundleManifestTest {
 
     @Test fun parsesSha256SumsAndNormalizesPaths() {
         val parsed = BundleManifestParser.parse(
-            "# generated\\n$hashA  ./models/main.gguf\\n$hashB *experts/layer_000.bin\\n",
+            "# generated\n$hashA  ./models/main.gguf\n$hashB *experts/layer_000.bin\n",
             ManifestFormat.SHA256SUMS,
             ChecksumAlgorithm.SHA256,
         )
@@ -31,7 +31,7 @@ class BundleManifestTest {
     @Test fun rejectsDuplicateAndUnsafeManifestPaths() {
         assertThrows(IllegalArgumentException::class.java) {
             BundleManifestParser.parse(
-                "$hashA  model.gguf\\n$hashB  model.gguf",
+                "$hashA  model.gguf\n$hashB  model.gguf",
                 ManifestFormat.SHA256SUMS,
                 ChecksumAlgorithm.SHA256,
             )
