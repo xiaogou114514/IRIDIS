@@ -28,7 +28,17 @@ object RecommendedCatalog {
             val requiredFiles: List<String>,
             val primaryFile: String,
             val filesDescription: String,
-        ) : Kind
+            val manifestFormat: ManifestFormat = ManifestFormat.SHA256SUMS,
+            val optionalFiles: Set<String> = emptySet(),
+        ) : Kind {
+            val spec: BundleSpec get() = BundleSpec(
+                manifestPath = manifestFile,
+                manifestFormat = manifestFormat,
+                primaryFile = primaryFile,
+                requiredFiles = requiredFiles.toSet(),
+                optionalFiles = optionalFiles,
+            )
+        }
         /** One known GGUF file (+ optional vision projector) through MnnHub.startGguf. */
         data class Gguf(
             val repoId: String, val file: String, val size: Long, val mmproj: String? = null, val mmprojSize: Long = 0, val localName: String? = null,
