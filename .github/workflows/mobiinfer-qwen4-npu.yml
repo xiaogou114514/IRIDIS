@@ -97,15 +97,16 @@ jobs:
           for variant in lite full; do
             APK="$(find "app/build/outputs/apk/$variant/debug" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
             test -n "$APK" && test -s "$APK"
+            APK_CONTENTS="$(unzip -Z1 "$APK")"
             for lib in prebuilt-mobiinfer/arm64-v8a/*.so; do
               name="$(basename "$lib")"
-              unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$name" || {
+              grep -Fx "lib/arm64-v8a/$name" <<< "$APK_CONTENTS" >/dev/null || {
                 echo "$variant APK is missing $name" >&2
                 exit 1
               }
             done
             for required in libmobiinfer.so libggml-hexagon.so libggml-htp-v79.so; do
-              unzip -Z1 "$APK" | grep -Fxq "lib/arm64-v8a/$required" || exit 1
+              grep -Fx "lib/arm64-v8a/$required" <<< "$APK_CONTENTS" >/dev/null || exit 1
             done
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
             sha256sum "$APK"

@@ -12,11 +12,16 @@ grep -Fxq 'release=v0.5.11' "$BUNDLE/VERSION"
 grep -Fxq 'abi=arm64-v8a' "$BUNDLE/VERSION"
 (cd "$LIBDIR" && sha256sum --check ../SHA256SUMS)
 for lib in "$LIBDIR"/*.so; do
-  readelf -h "$lib" | grep -q 'AArch64' || { echo "Unexpected ABI in $lib" >&2; exit 1; }
+  header="$(readelf -h "$lib")"
+  printf '%s\n' "$header" | grep -F 'AArch64' >/dev/null || {
+    echo "Unexpected ABI in $lib" >&2
+    exit 1
+  }
 done
 NM="$(command -v llvm-nm || command -v nm)"
+EXPORTED_SYMBOLS="$("$NM" -D --defined-only "$LIBDIR/libmobiinfer.so")"
 while IFS= read -r symbol; do
-  "$NM" -D --defined-only "$LIBDIR/libmobiinfer.so" | grep -Fq "$symbol" || {
+  grep -F "$symbol" <<< "$EXPORTED_SYMBOLS" >/dev/null || {
     echo "libmobiinfer.so is missing required JNI export: $symbol" >&2
     exit 1
   }
