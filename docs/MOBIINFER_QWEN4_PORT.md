@@ -44,3 +44,23 @@ No desktop computer is needed for the cloud build. A successful Actions run veri
 - Sampling currently forwards temperature and the thinking toggle; other IRIDIS sampling fields are not yet mapped to MobiInfer's native sampler.
 - The optional DFlash2 draft is included in the model package and discovered by the upstream runtime when present.
 - Build success is not equivalent to a successful on-device NPU inference test.
+
+## Upstream MoE memory management integration
+
+The IRIDIS bridge now mirrors the MobiInfer v0.5.11 memory-management path for
+the Qwen4 tiled-expert runtime:
+
+- Apply the upstream elastic expert resize switch before the native `load()`
+  call. The default follows upstream policy: enabled except Xiaomi/Redmi/POCO/
+  Black Shark devices.
+- Reuse the upstream `MoeMemoryPressure` bounded request queue and
+  `MemoryPressureController` watcher, including Android `onTrimMemory` and
+  `onLowMemory` callbacks.
+- Serialize pressure-controller JNI operations on the same single-thread
+  dispatcher used by the IRIDIS adapter, and attach/detach the pressure owner
+  with model prepare/unload lifecycle.
+- The native library remains the verified upstream v0.5.11 binary; no native
+  runtime source is rebuilt by this integration.
+
+A successful APK build validates Kotlin compilation and packaging only. Actual
+HTP model-load stability still requires a device-side run on the target phone.
