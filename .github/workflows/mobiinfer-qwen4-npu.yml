@@ -27,10 +27,43 @@ jobs:
     steps:
       - name: Install build utilities
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git curl unzip zip python3 ninja-build cmake build-essential patchelf binutils
+          missing=()
+          for tool in git curl unzip zip python3 ninja cmake make patchelf readelf; do
+            command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+          done
+          if (("${#missing[@]}" > 0)); then
+            sudo apt-get update
+            sudo apt-get install -y git curl unzip zip python3 ninja-build cmake build-essential patchelf binutils
+          fi
 
       - uses: actions/checkout@v4
+
+      - name: Restore Android SDK cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/work/_temp/android-sdk
+          key: android-sdk-ubuntu24-api36-bt35-ndk27.2-cli15859902
+
+      - name: Restore official MobiInfer runtime cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            prebuilt-mobiinfer/arm64-v8a
+            prebuilt-mobiinfer/VERSION
+            prebuilt-mobiinfer/SHA256SUMS
+          key: mobiinfer-runtime-v0.5.11-473265392dec2c1f1a2f9ab8b17b5f5150139cf34ba82abc64a7ff5d0d9bdd74
+
+      - name: Restore pinned third-party dependency cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/llama.cpp
+            third_party/mnn
+            third_party/qnn-api
+            app/libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar
+          key: iridis-deps-ubuntu24-${{ hashFiles('scripts/fetch-deps.sh', 'native-patches/**') }}
+          restore-keys: |
+            iridis-deps-ubuntu24-
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -38,15 +71,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Configure Gradle dependency and build caches
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-includes: |
+            caches
+            wrapper
       - name: Install pinned Android SDK packages
         run: |
-          TOOLS_ZIP="$RUNNER_TEMP/commandlinetools-linux.zip"
-          TOOLS_DIR="$RUNNER_TEMP/android-commandlinetools"
-          mkdir -p "$TOOLS_DIR" "$ANDROID_HOME/cmdline-tools/latest"
-          curl -fL --retry 4 -o "$TOOLS_ZIP" "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
-          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $TOOLS_ZIP" | sha256sum --check -
-          unzip -q "$TOOLS_ZIP" -d "$TOOLS_DIR"
-          cp -R "$TOOLS_DIR/cmdline-tools/." "$ANDROID_HOME/cmdline-tools/latest/"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            TOOLS_ZIP="$RUNNER_TEMP/commandlinetools-linux.zip"
+            TOOLS_DIR="$RUNNER_TEMP/android-commandlinetools"
+            mkdir -p "$TOOLS_DIR" "$ANDROID_HOME/cmdline-tools/latest"
+            curl -fL --retry 4 -o "$TOOLS_ZIP" "https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $TOOLS_ZIP" | sha256sum --check -
+            unzip -q "$TOOLS_ZIP" -d "$TOOLS_DIR"
+            cp -R "$TOOLS_DIR/cmdline-tools/." "$ANDROID_HOME/cmdline-tools/latest/"
+          fi
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           mkdir -p "$HOME/.android"
           touch "$HOME/.android/repositories.cfg"
@@ -68,7 +110,7 @@ jobs:
 
       - name: Run Lite and Full unit-test suites without skips
         run: |
-          ./gradlew --no-daemon --continue --stacktrace \
+          ./gradlew --continue --stacktrace \
             :app:testLiteDebugUnitTest \
             :app:testFullDebugUnitTest
 
@@ -87,7 +129,7 @@ jobs:
 
       - name: Build Lite and Full Debug APKs
         run: |
-          ./gradlew --no-daemon --stacktrace \
+          ./gradlew --stacktrace \
             :app:assembleLiteDebug \
             :app:assembleFullDebug \
             -Piris.mobiInferNative=prebuilt-mobiinfer
