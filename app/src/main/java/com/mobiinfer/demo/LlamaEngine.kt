@@ -12,7 +12,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Minimal JNI-compatible host for MobiInfer's existing llama_jni.cpp.
+ * JNI host for the official MobiInfer v0.5.11 native runtime.
  *
  * IMPORTANT: the native symbols are exported for the binary class name
  * com.mobiinfer.demo.LlamaEngine. Keep this class name/package stable unless
@@ -68,6 +68,8 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
         const val PRESSURE_BG_IDLE_KV_OFFLOAD_LOW_MB = -1
         const val PRESSURE_BG_IDLE_KV_OFFLOAD_HIGH_MB = -1
         private const val TAG = "IrisMobiInfer"
+        private const val DEFAULT_KV_SNAPSHOT_MAX_BYTES = 2560L * 1024L * 1024L
+        private const val DMA_PACE_MODE_OFF = 0
         @Volatile private var libraryError: String? = null
 
         /** Load the MobiInfer native library once, preserving the real linker error. */
@@ -97,6 +99,9 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
     private external fun init(nativeLibDir: String, allowHtp: Boolean, probePath: String)
     private external fun nativeGetActiveBackend(): String
     private external fun nativeGetBackendDescription(): String
+    private external fun nativeIsLowVmem(): Boolean
+    private external fun setDmaPaceModeNative(mode: Int)
+    private external fun nativeConfigureKvSnapshots(snapshotDir: String, enabled: Boolean, maxBytes: Long)
     private external fun load(modelPath: String, expertsPath: String?, memoryBudgetMb: Int, contextSize: Int): Int
     private external fun loadMmproj(mmprojPath: String, imageMaxSliceNums: Int): Int
     private external fun setSamplingTemperatureNative(temp: Float)
@@ -125,8 +130,14 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
             parentFile?.mkdirs()
         }
         init(nativeDir, allowHtp, probe.absolutePath)
+        // Match the official v0.5.11 post-init setup. KV snapshots are enabled by
+        // default upstream and share the pressure controller's app-files root.
+        val snapshotDir = File(appContext.filesDir, "kv_snapshots").apply { mkdirs() }
+        nativeConfigureKvSnapshots(snapshotDir.absolutePath, true, DEFAULT_KV_SNAPSHOT_MAX_BYTES)
+        runCatching { setDmaPaceModeNative(DMA_PACE_MODE_OFF) }
+            .onFailure { Log.w(TAG, "Unable to apply default HTP DMA pacing mode", it) }
         initialized = true
-        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}")
+        Log.i(TAG, "Native runtime initialized: ${nativeGetBackendDescription()}, lowVmem=${nativeIsLowVmem()}")
     }
 
     /** Match upstream MobiInfer's pre-load elastic expert allocation switch. */
@@ -180,6 +191,12 @@ class LlamaEngine(context: Context, private val nativeDispatcher: CoroutineDispa
 
     fun setTemperature(value: Float) {
         if (loaded && !closed.get()) setSamplingTemperatureNative(value.coerceIn(0f, 2f))
+    }
+
+    /** Hardware HTP VMEM tier reported by the exact upstream native runtime. */
+    fun isLowVmemDevice(): Boolean {
+        check(initialized) { "Initialize the MobiInfer runtime before querying HTP VMEM" }
+        return nativeIsLowVmem()
     }
 
     fun backend(): Pair<String, String> {
